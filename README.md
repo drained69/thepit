@@ -4,6 +4,9 @@
 
 Built on the Zama Protocol (FHEVM) for the Zama Developer Program, Season 5: Confidential Gaming.
 
+**Live:** _ThePit and Embers addresses on Sepolia and the hosted game link go here after deployment (see
+[SUBMISSION.md](SUBMISSION.md))._
+
 You command two armies and hide a throne in the bottom half of a 6×6 pit. Two warlords (the House) hide their thrones in
 the top corners and send their own armies after you. Every position, every strength and every warlord decision is an FHE
 ciphertext on Sepolia. You only ever see your own units and the enemies standing next to them. Capture both enemy
@@ -44,6 +47,9 @@ Measured FHE cost (from `npx hardhat test`, using Zama's HCU table):
 | `resolve`      | 14,203,224           | 1,480,000             |
 | `placeStake`   | 736,032              | 519,000               |
 | `scout`        | 859,128              | 480,000               |
+
+Gas: the heaviest transaction (`resolve`) measures about 5.1M gas in the mock, well under the 16,777,216 per-transaction
+cap that EIP-7825 (Fusaka) enforces on Sepolia. The test suite checks every transaction against both limits.
 
 ## Embers: the confidential economy (ERC-7984)
 
@@ -100,7 +106,9 @@ cd frontend && VITE_PIT_ADDRESS=0x… npm run dev
 | Seal a turn                                              | Two transactions: `commitOrders`, then `resolve`. After that the board shows only what the ACL lets your wallet decrypt |
 | Finish the game                                          | `finish` checks the KMS-signed outcome on-chain. The House's secrets become public and the board reveals them           |
 
-You can also pass the contract address in the URL: `http://localhost:5173/?pit=0x…`.
+You can also pass the contract address in the URL: `http://localhost:5173/?pit=0x…`. To host the game on GitHub Pages,
+run the **Deploy frontend to Pages** workflow (setup steps are in [SUBMISSION.md](SUBMISSION.md)). CI runs the contract
+tests and the frontend build on every push.
 
 ### 3. Check it without trusting the UI
 

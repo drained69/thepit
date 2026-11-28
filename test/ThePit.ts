@@ -81,12 +81,16 @@ function resolveModel(st: State): { st: State; view: { r: number; c: number }[] 
 
 const HCU_CAP = 20_000_000;
 const DEPTH_CAP = 5_000_000;
-const hcu: Record<string, { max: number; maxDepth: number; n: number }> = {};
+/** EIP-7825 (Fusaka, live on Sepolia): no transaction may use more than 2^24 gas. */
+const TX_GAS_CAP = 16_777_216;
+const hcu: Record<string, { max: number; maxDepth: number; n: number; gas: number }> = {};
 
 function recordHCU(name: string, receipt: TransactionReceipt | null) {
   if (!receipt) throw new Error("no receipt");
   const info = fhevm.computeTransactionHCU(receipt);
-  const row = (hcu[name] ??= { max: 0, maxDepth: 0, n: 0 });
+  const row = (hcu[name] ??= { max: 0, maxDepth: 0, n: 0, gas: 0 });
+  row.gas = Math.max(row.gas, Number(receipt.gasUsed));
+  expect(Number(receipt.gasUsed), `${name} gas`).to.be.lessThan(TX_GAS_CAP);
   row.max = Math.max(row.max, info.globalHCU);
   row.maxDepth = Math.max(row.maxDepth, info.maxHCUDepth);
   row.n++;
@@ -126,10 +130,10 @@ describe("ThePit", function () {
 
   after(function () {
     if (Object.keys(hcu).length) {
-      console.log("\n  HCU per transaction (cap 20,000,000 total / 5,000,000 depth)");
+      console.log("\n  Per transaction: HCU (cap 20,000,000 / depth 5,000,000) and gas (EIP-7825 cap 16,777,216)");
       for (const [k, v] of Object.entries(hcu)) {
         console.log(
-          `    ${k.padEnd(14)} max ${v.max.toLocaleString().padStart(11)}   depth ${v.maxDepth.toLocaleString().padStart(10)}   (${v.n} tx)`,
+          `    ${k.padEnd(14)} max ${v.max.toLocaleString().padStart(11)}   depth ${v.maxDepth.toLocaleString().padStart(10)}   gas ${v.gas.toLocaleString().padStart(10)}   (${v.n} tx)`,
         );
       }
     }

@@ -330,16 +330,24 @@ async function begin(backend: Backend, connect?: () => Promise<Snapshot | null>)
       return resumed;
     }
     const fresh = await backend.start(state.hq, state.split, BUDGET - state.split, busy);
+    log(`You descend. Throne hidden at ${cellName(fresh.hq)}; armies of ${fresh.mine[0].s} and ${fresh.mine[1].s}.`);
     const amount = Math.max(0, Math.min(MAX_STAKE, Math.floor(Number($<HTMLInputElement>("stakeInput").value) || 0)));
     if (amount === 0) return fresh;
-    const staked = await backend.stake(amount, busy);
-    log(
-      staked.stake
-        ? `You sealed a stake of ${staked.stake} embers. Only you can see the amount.`
-        : "Stake failed: not enough embers, so 0 was moved (ERC-7984 never reveals why).",
-      staked.stake ? "gold" : "bad",
-    );
-    return staked;
+    // The game already exists on-chain: a failed or rejected stake must not lose it.
+    try {
+      const staked = await backend.stake(amount, busy);
+      log(
+        staked.stake
+          ? `You sealed a stake of ${staked.stake} embers. Only you can see the amount.`
+          : "Stake failed: not enough embers, so 0 was moved (ERC-7984 never reveals why). Claim the faucet first.",
+        staked.stake ? "gold" : "bad",
+      );
+      return staked;
+    } catch (e) {
+      console.error(e);
+      log("Stake skipped (transaction rejected or failed). You are playing without a stake.", "bad");
+      return fresh;
+    }
   });
   if (!snap) {
     state.backend = null;
@@ -351,7 +359,6 @@ async function begin(backend: Backend, connect?: () => Promise<Snapshot | null>)
   state.selected = 0;
   state.phase = "playing";
   await refreshWallet();
-  log(`You descend. Throne hidden at ${cellName(snap.hq)}; armies of ${snap.mine[0].s} and ${snap.mine[1].s}.`);
   if (isOver(snap)) enterOver();
   render();
 }

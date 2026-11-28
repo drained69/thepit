@@ -216,6 +216,10 @@ export class SepoliaBackend implements Backend {
   }
 
   async stake(amount: number, progress: Progress): Promise<Snapshot> {
+    if (!(await this.embers.hasClaimed(this.user))) {
+      progress("First stake: claiming your free 100 embers…");
+      await (await this.embers.claim()).wait();
+    }
     await this.ensureOperator(progress);
     progress(`Encrypting a stake of ${amount} embers…`);
     const enc = await this.fhe.createEncryptedInput(this.address, this.user).add64(amount).encrypt();
