@@ -521,6 +521,13 @@ try {
 const why = chainAvailable(PIT_ADDRESS);
 $<HTMLButtonElement>("playChain").disabled = why !== null;
 $("chainNote").textContent = why ?? `Contract ${PIT_ADDRESS!.slice(0, 6)}…${PIT_ADDRESS!.slice(-4)} on Sepolia.`;
+// Practice-only build (e.g. a shareable single page): no wallet features at all.
+if (import.meta.env.VITE_PRACTICE_ONLY === "1") {
+  $("playChain").hidden = true;
+  document.querySelector<HTMLElement>("details.watch")!.hidden = true;
+  $("chainNote").textContent =
+    "Practice runs the same rules in your browser. The encrypted version is played on Sepolia from the full app.";
+}
 $("playChain").onclick = () => {
   const b = new SepoliaBackend(PIT_ADDRESS!);
   begin(b, async () => {
