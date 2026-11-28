@@ -465,3 +465,78 @@ kbd {
     transition: none;
   }
 }
+
+.stake-row {
+  display: grid;
+  grid-template-columns: auto 72px;
+  gap: 6px 10px;
+  align-items: center;
+  margin: 4px 0 12px;
+  font-size: 14px;
+}
+.stake-row .small {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+input[type="number"],
+input[type="text"] {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 9px;
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+}
+input:focus-visible,
+.btn:focus-visible,
+.cell:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 1px;
+}
+.watch {
+  margin-top: 10px;
+  font-size: 14px;
+}
+.watch summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.watch .small {
+  margin: 8px 0;
+}
+.inline {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.wallet-line {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.scout-box {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+.scout-box:empty {
+  display: none;
+}
+.scout-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+}
+.scout-row .btn {
+  padding: 5px 10px;
+  font-size: 13px;
+}
+.unit.foe.intel {
+  background: var(--gold);
+  color: #1d1503;
+}

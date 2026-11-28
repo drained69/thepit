@@ -2,13 +2,16 @@ import { chainAvailable, SepoliaBackend } from "./chain";
 import { PracticeBackend } from "./practice";
 import {
   BUDGET,
+  MAX_STAKE,
   MAX_TURNS,
+  SCOUT_PRICE,
   SIZE,
   type Backend,
   type Cell,
   type Order,
   type Reveal,
   type Snapshot,
+  type Wallet,
   isOver,
 } from "./types";
 
@@ -24,7 +27,7 @@ const ORDER_LABEL: Record<Order, string> = { 0: "hold", 1: "north", 2: "south", 
 const ARROW: Record<Order, string> = { 0: "", 1: "▲", 2: "▼", 3: "◀", 4: "▶" };
 const ARROW_CLASS: Record<Order, string> = { 0: "", 1: "n", 2: "s", 3: "w", 4: "e" };
 
-type Phase = "setup" | "playing" | "over" | "revealed";
+type Phase = "setup" | "playing" | "over" | "revealed" | "watching";
 
 const state = {
   phase: "setup" as Phase,
@@ -35,7 +38,10 @@ const state = {
   orders: [0, 0] as Order[],
   selected: 0,
   reveal: null as Reveal | null,
+  wallet: null as Wallet | null,
 };
+
+const isChain = () => state.backend instanceof SepoliaBackend;
 
 const cellName = (p: Cell) => `${"ABCDEF"[p.c]}${p.r + 1}`;
 const alive = (p: Cell) => p.r < SIZE;
@@ -110,7 +116,17 @@ function renderBoard() {
           });
         } else {
           s.view.forEach((v, i) => {
-            if (alive(v) && here(v)) stack.append(unit("?", "foe", `A ${WARLORD[i >> 1]} army. Strength unknown.`));
+            if (!alive(v) || !here(v)) return;
+            const intel = s.intel[i];
+            stack.append(
+              intel
+                ? unit(
+                    `${intel.s}`,
+                    "foe intel",
+                    `${WARLORD[i >> 1]} army. Scouted on turn ${intel.turn}: strength ${intel.s}.`,
+                  )
+                : unit("?", "foe", `A ${WARLORD[i >> 1]} army. Strength unknown: scout it for ${SCOUT_PRICE} embers.`),
+            );
           });
         }
         s.mine.forEach((m, i) => {
@@ -120,6 +136,7 @@ function renderBoard() {
           u.style.cursor = "pointer";
           u.onclick = () => select(i);
           stack.append(u);
+          if (state.phase === "watching") return;
           const o = state.orders[i];
           if (state.phase === "playing" && o) {
             const a = document.createElement("span");
@@ -173,6 +190,40 @@ function renderOrders() {
   });
 }
 
+function renderScout() {
+  const box = $("scoutBox");
+  box.innerHTML = "";
+  const s = state.snap!;
+  const balance = state.wallet?.balance ?? 0;
+  s.view.forEach((v, i) => {
+    if (!alive(v)) return;
+    const row = document.createElement("div");
+    row.className = "scout-row";
+    const intel = s.intel[i];
+    const label = document.createElement("span");
+    label.textContent = `${WARLORD[i >> 1]} army at ${cellName(v)}${intel ? ` · str ${intel.s} (turn ${intel.turn})` : ""}`;
+    const b = document.createElement("button");
+    b.className = "btn";
+    b.textContent = intel?.turn === s.turn ? "Scouted" : `Scout · ${SCOUT_PRICE} embers`;
+    b.disabled = balance < SCOUT_PRICE || intel?.turn === s.turn;
+    b.title = balance < SCOUT_PRICE ? "Not enough embers" : "Pay to learn its true strength (encrypted payment)";
+    b.onclick = () => scout(i);
+    row.append(label, b);
+    box.append(row);
+  });
+}
+
+function renderWallet() {
+  const w = state.wallet;
+  const s = state.snap;
+  const show = state.backend !== null && state.phase !== "watching";
+  $("wallet").classList.toggle("hidden", !show);
+  $("balance").textContent = w ? `${w.balance}` : "–";
+  $("stakeShown").textContent = s?.stake != null ? `${s.stake}` : "none";
+  $("claim").classList.toggle("hidden", !isChain() || !w || w.claimed);
+  $("share").classList.toggle("hidden", !isChain());
+}
+
 function render() {
   const s = state.snap;
   $("sA").textContent = String(state.split);
@@ -181,6 +232,7 @@ function render() {
   $("mode").textContent = state.backend ? state.backend.label : "not started";
   $("setup").classList.toggle("hidden", state.phase !== "setup");
   $("orders").classList.toggle("hidden", state.phase !== "playing");
+  $("watching").classList.toggle("hidden", state.phase !== "watching");
   $("over").classList.toggle("hidden", state.phase !== "over" && state.phase !== "revealed");
   $("finish").classList.toggle("hidden", state.phase !== "over");
   $("again").classList.toggle("hidden", state.phase !== "revealed");
@@ -191,12 +243,18 @@ function render() {
       ? `Throne at ${cellName(state.hq)}. Warlord thrones hide in the dashed corners.`
       : state.phase === "playing"
         ? "You only see the cells next to your armies. Everything else is ciphertext."
-        : state.phase === "over"
-          ? "Prove the result on-chain to lift the fog."
-          : "The fog has lifted: this is what was really down there.";
+        : state.phase === "watching"
+          ? "You are watching through the player's eyes. Their fog is your fog."
+          : state.phase === "over"
+            ? "Prove the result on-chain to lift the fog."
+            : "The fog has lifted: this is what was really down there.";
   $("hint").textContent = hint;
 
-  if (state.phase === "playing") renderOrders();
+  if (state.phase === "playing") {
+    renderOrders();
+    renderScout();
+  }
+  renderWallet();
   renderBoard();
 }
 
@@ -271,7 +329,17 @@ async function begin(backend: Backend, connect?: () => Promise<Snapshot | null>)
       log(`Resumed your game at turn ${resumed.turn}.`, "gold");
       return resumed;
     }
-    return backend.start(state.hq, state.split, BUDGET - state.split, busy);
+    const fresh = await backend.start(state.hq, state.split, BUDGET - state.split, busy);
+    const amount = Math.max(0, Math.min(MAX_STAKE, Math.floor(Number($<HTMLInputElement>("stakeInput").value) || 0)));
+    if (amount === 0) return fresh;
+    const staked = await backend.stake(amount, busy);
+    log(
+      staked.stake
+        ? `You sealed a stake of ${staked.stake} embers. Only you can see the amount.`
+        : "Stake failed: not enough embers, so 0 was moved (ERC-7984 never reveals why).",
+      staked.stake ? "gold" : "bad",
+    );
+    return staked;
   });
   if (!snap) {
     state.backend = null;
@@ -282,6 +350,7 @@ async function begin(backend: Backend, connect?: () => Promise<Snapshot | null>)
   state.orders = [0, 0];
   state.selected = 0;
   state.phase = "playing";
+  await refreshWallet();
   log(`You descend. Throne hidden at ${cellName(snap.hq)}; armies of ${snap.mine[0].s} and ${snap.mine[1].s}.`);
   if (isOver(snap)) enterOver();
   render();
@@ -300,6 +369,28 @@ async function seal() {
   render();
 }
 
+async function refreshWallet() {
+  if (!state.backend) return;
+  const w = await run(() => state.backend!.wallet(busy));
+  if (w) state.wallet = w;
+}
+
+async function scout(foe: number) {
+  if (!state.backend || !state.snap) return;
+  const next = await run(() => state.backend!.scout(foe, busy));
+  if (!next) return;
+  state.snap = next;
+  const intel = next.intel[foe];
+  log(
+    intel
+      ? `Scouts report: the ${WARLORD[foe >> 1]} army is strength ${intel.s}${intel.s === 0 ? " (a decoy!)" : ""}.`
+      : "The scouts found nothing (out of sight, or not enough embers).",
+    intel ? "gold" : "bad",
+  );
+  await refreshWallet();
+  render();
+}
+
 async function finish() {
   const rv = await run(() => state.backend!.finish(busy));
   if (!rv) return;
@@ -312,6 +403,9 @@ async function finish() {
   const decoys = rv.foes.filter((f) => f.s === 0 && alive(f)).length;
   if (decoys) log(`${decoys} of the surviving House armies were decoys.`, "gold");
   if (rv.proof) log("Outcome proven on-chain with a Zama KMS signature.", "good");
+  if (rv.payout !== undefined)
+    log(`Stake settled: ${rv.payout} embers paid back to you.`, rv.payout > 0 ? "good" : "bad");
+  await refreshWallet();
   render();
 }
 
@@ -334,10 +428,69 @@ $("playChain").onclick = () => {
     return b.resume(busy);
   });
 };
+$("watchBtn").onclick = async () => {
+  const who = $<HTMLInputElement>("watchInput").value.trim();
+  if (why || !/^0x[0-9a-fA-F]{40}$/.test(who)) {
+    log(why ?? "Enter a valid 0x… address to watch.", "bad");
+    return;
+  }
+  const b = new SepoliaBackend(PIT_ADDRESS!, who);
+  state.backend = b;
+  const snap = await run(async () => {
+    await b.connect(busy);
+    return b.resume(busy);
+  });
+  if (!snap) {
+    state.backend = null;
+    render();
+    return;
+  }
+  state.snap = snap;
+  state.phase = "watching";
+  log(`Watching ${who.slice(0, 6)}…${who.slice(-4)} at turn ${snap.turn}.`, "gold");
+  render();
+};
+$("refresh").onclick = async () => {
+  const b = state.backend as SepoliaBackend;
+  const snap = await run(() => b.refresh(busy));
+  if (snap) {
+    if (state.snap) chronicle(state.snap, snap, [0, 0]);
+    state.snap = snap;
+    render();
+  }
+};
+$("claim").onclick = async () => {
+  const w = await run(() => state.backend!.claim(busy));
+  if (w) {
+    state.wallet = w;
+    log("100 embers claimed. Your balance is encrypted: only you can read it.", "good");
+    render();
+  }
+};
+$("friendBtn").onclick = async () => {
+  const friend = $<HTMLInputElement>("friendInput").value.trim();
+  if (!/^0x[0-9a-fA-F]{40}$/.test(friend)) {
+    log("Enter a valid 0x… address for your friend.", "bad");
+    return;
+  }
+  const ok = await run(async () => {
+    await (state.backend as SepoliaBackend).delegate(friend, busy);
+    return true;
+  });
+  if (ok) log(`${friend.slice(0, 6)}…${friend.slice(-4)} can watch your games for 24 h (Zama ACL delegation).`, "good");
+};
 $("seal").onclick = seal;
 $("finish").onclick = finish;
 $("again").onclick = () => {
-  Object.assign(state, { phase: "setup", backend: null, snap: null, reveal: null, orders: [0, 0], selected: 0 });
+  Object.assign(state, {
+    phase: "setup",
+    backend: null,
+    snap: null,
+    reveal: null,
+    wallet: null,
+    orders: [0, 0],
+    selected: 0,
+  });
   $("log").innerHTML = "";
   render();
 };

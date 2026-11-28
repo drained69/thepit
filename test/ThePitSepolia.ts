@@ -2,7 +2,7 @@ import { HardhatEthersSigner } from "@nomicfoundation/hardhat-ethers/signers";
 import { expect } from "chai";
 import { deployments, ethers, fhevm } from "hardhat";
 import { FhevmType } from "@fhevm/hardhat-plugin";
-import { ThePit } from "../types";
+import { Embers, ThePit } from "../types";
 
 // Smoke test against the real Zama coprocessor on Sepolia:
 //   npx hardhat deploy --network sepolia
@@ -12,6 +12,8 @@ describe("ThePitSepolia", function () {
   let player: HardhatEthersSigner;
   let pit: ThePit;
   let address: string;
+  let embers: Embers;
+  let embersAddress: string;
   let step = 0;
   const progress = (m: string) => console.log(`    ${++step}. ${m}`);
 
@@ -27,6 +29,8 @@ describe("ThePitSepolia", function () {
       throw e;
     }
     pit = (await ethers.getContractAt("ThePit", address)) as unknown as ThePit;
+    embersAddress = (await deployments.get("Embers")).address;
+    embers = (await ethers.getContractAt("Embers", embersAddress)) as unknown as Embers;
     [player] = await ethers.getSigners();
   });
 
@@ -49,6 +53,15 @@ describe("ThePitSepolia", function () {
     expect(await dec(mh[1])).to.eq(2);
     expect(await dec(mh[2])).to.eq(8);
     expect(await dec(mh[6])).to.eq(5);
+
+    progress("Embers: faucet (once), approve ThePit as ERC-7984 operator, stake 10 sealed…");
+    if (!(await embers.hasClaimed(player.address))) await (await embers.claim()).wait();
+    const until = (await ethers.provider.getBlock("latest"))!.timestamp + 3600;
+    await (await embers.setOperator(address, until)).wait();
+    const st = await fhevm.createEncryptedInput(address, player.address).add64(10).encrypt();
+    await (await pit.placeStake(id, st.handles[0], st.inputProof)).wait();
+    const e = await pit.embersHandles(id);
+    expect(await fhevm.userDecryptEuint(FhevmType.euint64, e.stake, address, player)).to.eq(10n);
 
     progress("commitOrders: A north, B hold…");
     const o = await fhevm.createEncryptedInput(address, player.address).add8(1).add8(0).encrypt();

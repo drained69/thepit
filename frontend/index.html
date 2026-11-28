@@ -45,16 +45,39 @@
             <input id="splitRange" type="range" min="0" max="12" value="6" />
             <span>Army B <b id="sB">6</b></span>
           </label>
+          <label class="stake-row">
+            <span>Stake</span>
+            <input id="stakeInput" type="number" min="0" max="50" step="1" value="0" inputmode="numeric" />
+            <span class="muted small">embers, sealed. Victory pays 3×, surviving refunds, defeat loses it.</span>
+          </label>
           <div class="buttons">
             <button id="playPractice" class="btn">Practice (no wallet)</button>
             <button id="playChain" class="btn primary">Play on Sepolia</button>
           </div>
           <p id="chainNote" class="muted small"></p>
+          <details class="watch">
+            <summary>Watch a friend's game</summary>
+            <p class="muted small">
+              They must first press “Let a friend watch” with your address. You will see exactly their fog of war,
+              decrypted through Zama's ACL delegation, and nothing more.
+            </p>
+            <div class="inline">
+              <input id="watchInput" type="text" placeholder="0x… player address" spellcheck="false" />
+              <button id="watchBtn" class="btn">Watch</button>
+            </div>
+          </details>
+        </section>
+
+        <section id="watching" class="panel hidden">
+          <h2>Spectating</h2>
+          <p class="muted small">Read-only. You see what the player sees, nothing of the House.</p>
+          <button id="refresh" class="btn primary wide">Refresh view</button>
         </section>
 
         <section id="orders" class="panel hidden">
           <h2>Orders</h2>
           <div class="army-orders" id="armyOrders"></div>
+          <div id="scoutBox" class="scout-box"></div>
           <button id="seal" class="btn primary wide">Seal orders</button>
           <p class="muted small">
             Keys: <kbd>1</kbd>/<kbd>2</kbd> pick army · arrows set a move · <kbd>Space</kbd> hold ·
@@ -67,6 +90,20 @@
           <p id="overText" class="muted"></p>
           <button id="finish" class="btn primary wide">Prove the outcome &amp; lift the fog</button>
           <button id="again" class="btn wide hidden">Descend again</button>
+        </section>
+
+        <section id="wallet" class="panel hidden">
+          <h2>Embers <span class="muted small">ERC-7984 · confidential</span></h2>
+          <p class="wallet-line"><span>Balance</span> <b id="balance">–</b></p>
+          <p class="wallet-line"><span>Stake this descent</span> <b id="stakeShown">none</b></p>
+          <button id="claim" class="btn wide hidden">Claim 100 embers (faucet)</button>
+          <details id="share" class="watch hidden">
+            <summary>Let a friend watch</summary>
+            <div class="inline">
+              <input id="friendInput" type="text" placeholder="0x… friend address" spellcheck="false" />
+              <button id="friendBtn" class="btn">Allow</button>
+            </div>
+          </details>
         </section>
 
         <section class="panel">

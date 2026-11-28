@@ -3,7 +3,7 @@ import { expect } from "chai";
 import type { TransactionReceipt } from "ethers";
 import { ethers, fhevm } from "hardhat";
 import { FhevmType } from "@fhevm/hardhat-plugin";
-import { ThePit, ThePit__factory } from "../types";
+import { Embers, Embers__factory, ThePit, ThePit__factory } from "../types";
 
 // -------------------------------------------------------------------------------------------------
 // Plaintext model of the rules (the contract must match it exactly, turn after turn)
@@ -100,11 +100,14 @@ const peekBool = async (h: string) => fhevm.debugger.decryptEbool(h);
 describe("ThePit", function () {
   let player: HardhatEthersSigner;
   let stranger: HardhatEthersSigner;
+  let deployer: HardhatEthersSigner;
   let pit: ThePit;
   let pitAddress: string;
+  let embers: Embers;
+  let embersAddress: string;
 
   before(async function () {
-    [, player, stranger] = await ethers.getSigners();
+    [deployer, player, stranger] = await ethers.getSigners();
   });
 
   beforeEach(async function () {
@@ -112,9 +115,13 @@ describe("ThePit", function () {
       console.warn("ThePit tests need the FHEVM mock (hardhat network)");
       this.skip();
     }
+    const ef = (await ethers.getContractFactory("Embers")) as Embers__factory;
+    embers = (await ef.deploy(deployer.address)) as Embers;
+    embersAddress = await embers.getAddress();
     const factory = (await ethers.getContractFactory("ThePit")) as ThePit__factory;
-    pit = (await factory.deploy()) as ThePit;
+    pit = (await factory.deploy(embersAddress)) as ThePit;
     pitAddress = await pit.getAddress();
+    await (await embers.mint(pitAddress, 1_000_000)).wait();
   });
 
   after(function () {
@@ -368,6 +375,187 @@ describe("ThePit", function () {
     const real = await fhevm.publicDecrypt([sh[0], sh[1], sh[2]]);
     const forged = ethers.AbiCoder.defaultAbiCoder().encode(["bool", "bool", "bool"], [false, true, true]);
     await expect(pit.finish(id, forged, real.decryptionProof)).to.be.reverted;
+  });
+
+  // -----------------------------------------------------------------------------------------------
+  // Embers (ERC-7984): confidential stake, payout and paid scouting
+  // -----------------------------------------------------------------------------------------------
+
+  async function balanceOf(who: HardhatEthersSigner) {
+    const h = await embers.confidentialBalanceOf(who.address);
+    if (h === ethers.ZeroHash) return 0;
+    return Number(await fhevm.userDecryptEuint(FhevmType.euint64, h, embersAddress, who));
+  }
+
+  async function fund(who = player) {
+    await (await embers.connect(who).claim()).wait();
+    const until = (await ethers.provider.getBlock("latest"))!.timestamp + 3600;
+    await (await embers.connect(who).setOperator(pitAddress, until)).wait();
+  }
+
+  async function placeStake(id: number, amount: number) {
+    const enc = await fhevm.createEncryptedInput(pitAddress, player.address).add64(amount).encrypt();
+    const tx = await pit.connect(player).placeStake(id, enc.handles[0], enc.inputProof);
+    recordHCU("placeStake", await tx.wait());
+  }
+
+  async function stakeOf(id: number) {
+    const e = await pit.embersHandles(id);
+    return Number(await fhevm.userDecryptEuint(FhevmType.euint64, e.stake, pitAddress, player));
+  }
+
+  it("Embers: faucet once, balances are encrypted and private", async function () {
+    await fund();
+    expect(await balanceOf(player)).to.eq(100);
+    await expect(embers.connect(player).claim()).to.be.revertedWithCustomError(embers, "AlreadyClaimed");
+    const h = await embers.confidentialBalanceOf(player.address);
+    await expect(fhevm.userDecryptEuint(FhevmType.euint64, h, embersAddress, stranger)).to.be.rejected;
+    expect(await embers.decimals()).to.eq(0n);
+  });
+
+  it("stake: encrypted, clamped to MAX_STAKE, only once and only before turn 1", async function () {
+    await fund();
+    const id = await start(5, 2, 6, 6);
+    await placeStake(id, 80); // clamped to 50
+    expect(await stakeOf(id)).to.eq(50);
+    expect(await balanceOf(player)).to.eq(50);
+    await expect(placeStake(id, 10)).to.be.revertedWithCustomError(pit, "AlreadyStaked");
+
+    const id2 = await start(5, 2, 6, 6);
+    await orders(id2, 0, 0);
+    await resolve(id2);
+    await expect(placeStake(id2, 10)).to.be.revertedWithCustomError(pit, "WrongPhase");
+  });
+
+  it("stake: without enough embers the transfer moves 0 (no revert, no stake)", async function () {
+    await fund();
+    const id = await start(5, 2, 6, 6);
+    // Spend down to 30, then try to stake 40.
+    const enc = await fhevm.createEncryptedInput(embersAddress, player.address).add64(70).encrypt();
+    await (
+      await embers
+        .connect(player)
+        ["confidentialTransfer(address,bytes32,bytes)"](stranger.address, enc.handles[0], enc.inputProof)
+    ).wait();
+    await placeStake(id, 40);
+    expect(await stakeOf(id)).to.eq(0);
+    expect(await balanceOf(player)).to.eq(30);
+  });
+
+  it("stake pays out by outcome: Victory 3x, Survived 1x, Defeat 0", async function () {
+    this.timeout(0);
+    await fund();
+    const seen = new Set<bigint>();
+    for (let game = 0; game < 6 && seen.size < 2; game++) {
+      const id = await start(5, 2, 12, 0);
+      await placeStake(id, 10);
+      const before = await balanceOf(player);
+      for (let turn = 0; turn < MAX_TURNS; turn++) {
+        const g = await godView(id);
+        if (g.lost || (g.down[0] && g.down[1])) break;
+        const t = g.down[0] ? g.foeHq[1] : g.foeHq[0];
+        const a = g.mine[0];
+        const o = a.r === DEAD ? 0 : a.r > t.r ? 1 : a.r < t.r ? 2 : a.c > t.c ? 3 : a.c < t.c ? 4 : 0;
+        await orders(id, o, 0);
+        await resolve(id);
+      }
+      await (await finishWithProof(id)).wait();
+      const outcome = (await pit.gameInfo(id)).outcome;
+      const mult = outcome === 1n ? 3 : outcome === 3n ? 1 : 0;
+      expect(await balanceOf(player), `outcome ${outcome}`).to.eq(before + 10 * mult);
+      seen.add(outcome);
+    }
+    console.log(
+      `      (payouts checked for outcomes ${[...seen].map((o) => ["", "Victory", "Defeat", "Survived"][Number(o)]).join(", ")})`,
+    );
+  });
+
+  it("scout: pay 5 embers to learn a visible foe's true strength; unseen foes are free and stay UNKNOWN", async function () {
+    this.timeout(0);
+    await fund();
+    const id = await start(3, 1, 6, 6);
+    const intel = async (f: number) =>
+      Number(
+        await fhevm.userDecryptEuint(FhevmType.euint8, (await pit.embersHandles(id)).intel[f], pitAddress, player),
+      );
+
+    // Before anything is in sight: scouting costs nothing and reveals nothing.
+    let tx = await pit.connect(player).scout(id, 0);
+    recordHCU("scout", await tx.wait());
+    expect(await intel(0)).to.eq(255);
+    expect(await balanceOf(player)).to.eq(100);
+
+    // March north until some foe is in sight.
+    let target = -1;
+    for (let turn = 0; turn < 12 && target < 0; turn++) {
+      await orders(id, 1, 1);
+      await resolve(id);
+      const v = (await playerView(id)).view;
+      target = v.findIndex((p) => p.r !== DEAD);
+      if ((await godView(id)).lost) break;
+    }
+    if (target < 0) this.skip(); // random game never met a foe; extremely unlikely
+
+    tx = await pit.connect(player).scout(id, target);
+    recordHCU("scout", await tx.wait());
+    const truth = (await godView(id)).foes[target].s;
+    expect(await intel(target)).to.eq(truth);
+    expect(await balanceOf(player)).to.eq(95);
+    expect((await pit.embersHandles(id)).intelTurn[target]).to.eq((await pit.gameInfo(id)).turn);
+    await expect(pit.connect(player).scout(id, 4)).to.be.revertedWithCustomError(pit, "BadFoe");
+  });
+
+  it("scout without approving the pit as operator reverts", async function () {
+    await (await embers.connect(player).claim()).wait();
+    const id = await start(5, 2, 6, 6);
+    await expect(pit.connect(player).scout(id, 0)).to.be.revertedWithCustomError(embers, "ERC7984UnauthorizedSpender");
+  });
+
+  // -----------------------------------------------------------------------------------------------
+  // Spectator mode: delegated user decryption through Zama's ACL (no contract changes needed)
+  // -----------------------------------------------------------------------------------------------
+
+  it("spectator: a delegated friend sees exactly your view, never the House", async function () {
+    const id = await start(4, 3, 7, 5);
+    const mh = await pit.myHandles(id);
+    const rh = await pit.revealHandles(id);
+
+    const { publicKey, privateKey } = fhevm.generateKeypair();
+    const startTs = Math.floor(Date.now() / 1000);
+    const eip = fhevm.createDelegatedUserDecryptEIP712(publicKey, [pitAddress], player.address, startTs, 1);
+    const sig = await stranger.signTypedData(
+      eip.domain,
+      { DelegatedUserDecryptRequestVerification: [...eip.types.DelegatedUserDecryptRequestVerification] },
+      eip.message,
+    );
+    const watch = (h: string) =>
+      fhevm.delegatedUserDecrypt(
+        [{ handle: h, contractAddress: pitAddress }],
+        privateKey,
+        publicKey,
+        sig,
+        [pitAddress],
+        player.address,
+        stranger.address,
+        startTs,
+        1,
+      );
+
+    await expect(watch(mh[2])).to.be.rejected; // no delegation yet
+
+    const { ACLAddress } = await fhevm.getCoprocessorConfig(pitAddress);
+    const acl = await ethers.getContractAt(
+      ["function delegateForUserDecryption(address delegate, address contractAddress, uint64 expirationDate)"],
+      ACLAddress,
+    );
+    const expiry = (await ethers.provider.getBlock("latest"))!.timestamp + 2 * 3600;
+    await (
+      await acl.connect(player).getFunction("delegateForUserDecryption")(stranger.address, pitAddress, expiry)
+    ).wait();
+
+    const res = await watch(mh[2]);
+    expect(Number(Object.values(res)[0])).to.eq(7); // army A strength, as the player sees it
+    await expect(watch(rh[12])).to.be.rejected; // the House stays sealed for spectators too
   });
 
   async function finishWithProof(id: number) {

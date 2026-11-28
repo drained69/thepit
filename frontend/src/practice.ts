@@ -4,6 +4,8 @@
 import {
   BUDGET,
   DEAD,
+  MAX_STAKE,
+  SCOUT_PRICE,
   SIZE,
   type Army,
   type Backend,
@@ -11,7 +13,9 @@ import {
   type Order,
   type Reveal,
   type Snapshot,
+  type Wallet,
   isOver,
+  payoutFor,
 } from "./types";
 
 const R = (n: number) => Math.floor(Math.random() * n);
@@ -43,6 +47,9 @@ export class PracticeBackend implements Backend {
   private lost = false;
   private down: [boolean, boolean] = [false, false];
   private view: Cell[] = [];
+  private balance = 100; // practice embers: everyone starts with one faucet claim
+  private staked: number | null = null;
+  private intel: ({ s: number; turn: number } | null)[] = [null, null, null, null];
 
   async start(hq: Cell, s0: number, s1: number): Promise<Snapshot> {
     const r = Math.max(Math.min(hq.r, SIZE - 1), 3);
@@ -63,6 +70,8 @@ export class PracticeBackend implements Backend {
     this.foes = [0, 1, 2, 3].map((i) => ({ r: R(2), c: R(4) + (i < 2 ? 0 : 2), s: R(8) }));
     this.view = this.foes.map(() => ({ r: DEAD, c: DEAD }));
     this.turn = 0;
+    this.staked = null;
+    this.intel = [null, null, null, null];
     this.lost = false;
     this.down = [false, false];
     return this.snapshot();
@@ -117,10 +126,38 @@ export class PracticeBackend implements Backend {
     return this.snapshot();
   }
 
+  async wallet(): Promise<Wallet> {
+    return { balance: this.balance, claimed: true };
+  }
+
+  async claim(): Promise<Wallet> {
+    return this.wallet();
+  }
+
+  async stake(amount: number): Promise<Snapshot> {
+    if (this.turn !== 0 || this.staked !== null) throw new Error("You can only stake once, before your first turn");
+    const wanted = Math.min(amount, MAX_STAKE);
+    const taken = wanted <= this.balance ? wanted : 0; // ERC-7984: insufficient balance moves 0
+    this.balance -= taken;
+    this.staked = taken;
+    return this.snapshot();
+  }
+
+  async scout(foe: number): Promise<Snapshot> {
+    const seen = this.view[foe].r !== DEAD;
+    const ok = seen && this.balance >= SCOUT_PRICE;
+    if (ok) this.balance -= SCOUT_PRICE;
+    this.intel[foe] = ok ? { s: this.foes[foe].s, turn: this.turn } : null;
+    return this.snapshot();
+  }
+
   async finish(): Promise<Reveal> {
     const outcome = isOver(this.snapshot());
     if (!outcome) throw new Error("The game is not over yet");
+    const payout = payoutFor(outcome, this.staked);
+    this.balance += payout;
     return {
+      payout: this.staked === null ? undefined : payout,
       outcome,
       foes: this.foes.map((f) => ({ ...f })),
       foeHq: this.foeHq.map((h) => ({ ...h })),
@@ -136,6 +173,8 @@ export class PracticeBackend implements Backend {
       view: this.view.map((v) => ({ ...v })),
       lost: this.lost,
       down: [...this.down] as [boolean, boolean],
+      stake: this.staked,
+      intel: this.intel.map((i) => (i ? { ...i } : null)),
     };
   }
 }

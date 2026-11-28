@@ -6,20 +6,23 @@ Built on the Zama Protocol (FHEVM) for the Zama Developer Program, Season 5: Con
 
 You command two armies and hide a throne in the bottom half of a 6×6 pit. Two warlords (the House) hide their thrones in
 the top corners and send their own armies after you. Every position, every strength and every warlord decision is an FHE
-ciphertext on Sepolia. You only ever see your own units and the enemies standing next to them. Capture both enemy thrones
-to win.
+ciphertext on Sepolia. You only ever see your own units and the enemies standing next to them. Capture both enemy
+thrones to win.
 
 ## Why this game can't exist on a transparent chain
 
-| On a normal chain | In ThePit |
-| --- | --- |
-| Fog of war is fake: anyone can read the map from storage | Positions are `euint8` ciphertexts. Vision is computed homomorphically and granted to you alone through the ACL |
-| A decoy army (strength 0) is visible as a decoy | Strength is encrypted, so a decoy looks exactly like a real army until it fights |
-| Bots are scripts you can read and exploit | Each warlord's temper comes from `FHE.randEuint8` and its moves are computed on encrypted state. Nobody can predict it |
-| The result needs trusted reporting | Win and loss flags are public FHE values. `finish` verifies the Zama KMS signatures on-chain before recording the outcome |
+| On a normal chain                                        | In ThePit                                                                                                                              |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Fog of war is fake: anyone can read the map from storage | Positions are `euint8` ciphertexts. Vision is computed homomorphically and granted to you alone through the ACL                        |
+| A decoy army (strength 0) is visible as a decoy          | Strength is encrypted, so a decoy looks exactly like a real army until it fights                                                       |
+| Bots are scripts you can read and exploit                | Each warlord's temper comes from `FHE.randEuint8` and its moves are computed on encrypted state. Nobody can predict it                 |
+| The result needs trusted reporting                       | Win and loss flags are public FHE values. `finish` verifies the Zama KMS signatures on-chain before recording the outcome              |
+| Bets are public, so others can copy or front-run them    | Your stake is an encrypted ERC-7984 transfer. Only you can see the amount, and the payout is encrypted too                             |
+| Paying for information leaks what you bought             | Scouting charges, checks visibility and reveals strength under encryption. You are charged only if the foe is in sight and you can pay |
+| Spectating means exposing everything                     | A friend can watch your exact fog of war through Zama's ACL user-decryption delegation, and never the House                            |
 
-When the game ends the fog lifts. Every hidden value becomes publicly decryptable and the UI shows where the House really
-was.
+When the game ends the fog lifts. Every hidden value becomes publicly decryptable and the UI shows where the House
+really was.
 
 ## How a turn works
 
@@ -34,11 +37,34 @@ Each turn is two transactions, so each stays under the 20M HCU per-transaction l
 
 Measured FHE cost (from `npx hardhat test`, using Zama's HCU table):
 
-| Transaction | HCU (cap 20,000,000) | Depth (cap 5,000,000) |
-| --- | --- | --- |
-| `startGame` | 1,932,064 | 285,000 |
-| `commitOrders` | 8,668,776 | 367,034 |
-| `resolve` | 14,203,224 | 1,480,000 |
+| Transaction    | HCU (cap 20,000,000) | Depth (cap 5,000,000) |
+| -------------- | -------------------- | --------------------- |
+| `startGame`    | 1,932,064            | 285,000               |
+| `commitOrders` | 8,668,776            | 367,034               |
+| `resolve`      | 14,203,224           | 1,480,000             |
+| `placeStake`   | 736,032              | 519,000               |
+| `scout`        | 859,128              | 480,000               |
+
+## Embers: the confidential economy (ERC-7984)
+
+`contracts/Embers.sol` is an ERC-7984 confidential token built on OpenZeppelin Confidential Contracts. Every balance and
+every transfer amount is encrypted.
+
+- **Faucet:** `claim()` gives 100 EMB once per address.
+- **Sealed stake:** call `placeStake(gameId, encryptedAmount)` before your first turn (maximum 50). It needs
+  `embers.setOperator(thePit, until)` first. A Victory pays 3×, surviving 30 turns refunds the stake, and a Defeat keeps
+  it. If your balance is too low, ERC-7984 moves 0 instead of reverting, so even a failed stake reveals nothing.
+- **Scouting:** `scout(gameId, foe)` costs 5 EMB and grants you the true strength of a foe currently in sight, as a
+  snapshot from that turn. Price, payment check and reveal are all FHE: `select(seen, 5, 0)`, then
+  `eq(paid, 5) && seen`, then `select(ok, strength, UNKNOWN)`.
+- **Bankroll:** the deploy script mints 1,000,000 EMB to ThePit to cover payouts.
+
+## Spectator mode (ACL delegation)
+
+A player calls `ACL.delegateForUserDecryption(friend, thePit, expiry)`; the UI's **Let a friend watch** button does this
+for 24 hours. The friend opens **Watch a friend's game** and decrypts the player's view with a delegated user-decryption
+request. The friend sees exactly what the player sees and nothing of the House. This is covered by a test and needs no
+change to the game contract.
 
 ## Try it
 
@@ -48,11 +74,11 @@ Measured FHE cost (from `npx hardhat test`, using Zama's HCU table):
 cd frontend && npm install && npm run dev
 ```
 
-| Do | See |
-| --- | --- |
-| Open http://localhost:5173, click a cell in the bottom half, drag the slider to 8 / 4, press **Practice (no wallet)** | Your throne ♛ and two armies, **A** and **B**. Only the cells next to them are lit; the rest is fog |
-| Press `1`, then `↑`, then `Enter`, a few times | Army A marches north. Red **?** markers appear when a House army is next to you. Its strength stays unknown |
-| Keep playing until you win or lose, then press **Prove the outcome & lift the fog** | Every House army with its true strength, both warlord thrones, and a chronicle of what really happened |
+| Do                                                                                                                    | See                                                                                                         |
+| --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Open http://localhost:5173, click a cell in the bottom half, drag the slider to 8 / 4, press **Practice (no wallet)** | Your throne ♛ and two armies, **A** and **B**. Only the cells next to them are lit; the rest is fog         |
+| Press `1`, then `↑`, then `Enter`, a few times                                                                        | Army A marches north. Red **?** markers appear when a House army is next to you. Its strength stays unknown |
+| Keep playing until you win or lose, then press **Prove the outcome & lift the fog**                                   | Every House army with its true strength, both warlord thrones, and a chronicle of what really happened      |
 
 Practice runs the same rules in plain JavaScript and is **not private**. It exists so the game can be learned without a
 wallet.
@@ -67,12 +93,12 @@ npx hardhat deploy --network sepolia # prints: ThePit contract: 0x…
 cd frontend && VITE_PIT_ADDRESS=0x… npm run dev
 ```
 
-| Do | See |
-| --- | --- |
-| Press **Play on Sepolia** and approve the wallet prompts | The Zama relayer SDK loads. `startGame` sends your throne and strengths encrypted |
-| Approve the one-time signature | It authorises user decryption for this session. Your armies appear, decrypted for your wallet only |
-| Seal a turn | Two transactions: `commitOrders`, then `resolve`. After that the board shows only what the ACL lets your wallet decrypt |
-| Finish the game | `finish` checks the KMS-signed outcome on-chain. The House's secrets become public and the board reveals them |
+| Do                                                       | See                                                                                                                     |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Press **Play on Sepolia** and approve the wallet prompts | The Zama relayer SDK loads. `startGame` sends your throne and strengths encrypted                                       |
+| Approve the one-time signature                           | It authorises user decryption for this session. Your armies appear, decrypted for your wallet only                      |
+| Seal a turn                                              | Two transactions: `commitOrders`, then `resolve`. After that the board shows only what the ACL lets your wallet decrypt |
+| Finish the game                                          | `finish` checks the KMS-signed outcome on-chain. The House's secrets become public and the board reveals them           |
 
 You can also pass the contract address in the URL: `http://localhost:5173/?pit=0x…`.
 
@@ -80,41 +106,70 @@ You can also pass the contract address in the URL: `http://localhost:5173/?pit=0
 
 ```bash
 npm install
-npm test                                                  # mock FHEVM: 9 tests, about 1 minute
+npm test                                                  # mock FHEVM: 16 tests, about 1 minute
 npx hardhat test test/ThePitSepolia.ts --network sepolia  # one real encrypted turn on Sepolia
 npm run balance                                           # 20k simulated games per strategy
 ```
 
 The mock suite contains:
 
-- **A differential test.** It plays random games turn by turn and compares the encrypted contract against a plaintext copy
-  of the rules (`test/ThePit.ts`, `resolveModel`). Your moves, battles, throne captures and vision must match exactly.
-  Warlord moves must be legal single steps.
-- **ACL tests.** Neither the player nor a stranger can decrypt any House value, and a stranger cannot decrypt your armies.
-- **An end-to-end test.** It plays to the end, proves the outcome with a KMS-signed public decryption and checks that the
-  revealed thrones match the hidden state. A forged outcome is rejected.
+- **A differential test.** It plays random games turn by turn and compares the encrypted contract against a plaintext
+  copy of the rules (`test/ThePit.ts`, `resolveModel`). Your moves, battles, throne captures and vision must match
+  exactly. Warlord moves must be legal single steps.
+- **ACL tests.** Neither the player nor a stranger can decrypt any House value, and a stranger cannot decrypt your
+  armies.
+- **An end-to-end test.** It plays to the end, proves the outcome with a KMS-signed public decryption and checks that
+  the revealed thrones match the hidden state. A forged outcome is rejected.
 - **HCU checks.** Every transaction is checked against the 20M total and 5M depth limits.
+- **Embers tests.** Faucet, private balances, stake clamping, the silent zero-transfer when underfunded, payouts for
+  each outcome, scouting a visible foe versus an unseen one, and the operator requirement.
+- **A spectator test.** Delegated decryption works only after delegation and never reaches the House.
 
-The balance simulator (`scripts/balance.mjs`) mirrors the contract. With the shipped settings, turtling at home never wins,
-and a blind scripted raider wins about 40–65% of games in about 9–12 turns. A player using vision should do better.
+The balance simulator (`scripts/balance.mjs`) mirrors the contract. With the shipped settings, turtling at home never
+wins, and a blind scripted raider wins about 40–65% of games in about 9–12 turns. A player using vision should do
+better.
 
 ## Repository
 
-| Path | What |
-| --- | --- |
-| `contracts/ThePit.sol` | The game: encrypted state, warlord brain, battles, vision, KMS-proved finish |
-| `test/ThePit.ts` | Mock-mode tests: differential model, ACL privacy, end-to-end, HCU budget |
-| `test/ThePitSepolia.ts` | One real encrypted turn on Sepolia |
-| `deploy/deploy.ts` | `hardhat-deploy` script |
-| `scripts/balance.mjs` | Plaintext balance simulator |
-| `frontend/` | Vite + TypeScript UI. `src/chain.ts` (Zama relayer SDK + ethers), `src/practice.ts` (practice rules) |
+| Path                    | What                                                                                                  |
+| ----------------------- | ----------------------------------------------------------------------------------------------------- |
+| `contracts/ThePit.sol`  | The game: encrypted state, warlord brain, battles, vision, sealed stakes, scouting, KMS-proved finish |
+| `contracts/Embers.sol`  | ERC-7984 confidential game token with a faucet                                                        |
+| `test/ThePit.ts`        | Mock-mode tests: differential model, ACL privacy, end-to-end, HCU budget                              |
+| `test/ThePitSepolia.ts` | One real encrypted turn on Sepolia                                                                    |
+| `deploy/deploy.ts`      | `hardhat-deploy` script                                                                               |
+| `scripts/balance.mjs`   | Plaintext balance simulator                                                                           |
+| `frontend/`             | Vite + TypeScript UI. `src/chain.ts` (Zama relayer SDK + ethers), `src/practice.ts` (practice rules)  |
 
-Built only with Zama tooling: `@fhevm/solidity`, `@fhevm/hardhat-plugin` (mock and Sepolia), `@zama-fhe/relayer-sdk`,
-and Zama's Hardhat template.
+## Zama tooling map
+
+| Zama tool                                                                                  | Where ThePit uses it                                                        |
+| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `@fhevm/solidity` 0.11.1: `euint8`/`euint64`/`ebool` and arithmetic, comparisons, `select` | All game logic, warlord brain, vision, stake and scout math                 |
+| `FHE.randEuint8` (on-chain encrypted randomness)                                           | Warlord thrones, spawns, strengths, temper and every warlord move           |
+| ACL: `allow`, `allowThis`, `allowTransient`                                                | Per-player vision, private armies, handing amounts to the token contract    |
+| Encrypted inputs with proofs (`externalEuint8/64`)                                         | Throne, strengths, orders and stake                                         |
+| User decryption (EIP-712)                                                                  | The player reads their own board, intel, stake and balance                  |
+| Delegated user decryption (`ACL.delegateForUserDecryption`)                                | Spectator mode                                                              |
+| Public decryption with on-chain `FHE.checkSignatures`                                      | Status flags, the KMS-proved `finish`, and the fog lifting                  |
+| OpenZeppelin Confidential Contracts 0.5.3 (ERC-7984), built with Zama                      | Embers token, sealed stakes, scout payments, payouts                        |
+| `@fhevm/hardhat-plugin` and `@fhevm/mock-utils`                                            | Mock network, `debugger` for the differential test, `computeTransactionHCU` |
+| `@zama-fhe/relayer-sdk`                                                                    | Browser encryption, user, delegated and public decryption on Sepolia        |
+| Zama Hardhat template, `ZamaEthereumConfig`                                                | Project base and Sepolia protocol addresses                                 |
+
+Considered but not adopted, and why:
+
+| Tool                                                           | Decision                                                                                                                                                                                                  |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@fhevm/solidity` 0.13.x                                       | Adds `FHE.isIn` and `FHE.sum`, which ThePit does not need. OpenZeppelin Confidential Contracts 0.5.3 pins 0.11.1 as its peer dependency, and the Sepolia addresses are identical in both, so 0.11.1 stays |
+| `@zama-fhe/sdk` / `@fhevm/sdk` (successors to the relayer SDK) | Planned migration once ThePit has run against live Sepolia. The 0.4.1 API is what the official template and the test mock implement                                                                       |
+| `@fhevm/hardhat-plugin-v3`, `@fhevm/forge`                     | Hardhat 3 and Foundry variants. ThePit stays on the template's Hardhat 2 stack                                                                                                                            |
+| cUSDT / `ERC7984ERC20Wrapper`                                  | ThePit accepts any ERC-7984 token in its constructor, so it could stake cUSDT instead of Embers. Embers keeps the demo free                                                                               |
 
 ### Compiling behind a firewall
 
-Hardhat downloads `solc` from binaries.soliditylang.org. If that host is blocked, compile with the solc-js build from npm:
+Hardhat downloads `solc` from binaries.soliditylang.org. If that host is blocked, compile with the solc-js build from
+npm:
 
 ```bash
 SOLCJS=1 npx hardhat test
@@ -126,6 +181,7 @@ SOLCJS=1 npx hardhat test
 - The contract and mock tests are complete. The Sepolia flow (`chain.ts`, `ThePitSepolia.ts`) follows Zama's documented
   SDK API but still needs a run against the live network: deploy, then run the Sepolia test.
 - A Sepolia turn takes two transactions plus decryption, so expect roughly a minute per turn.
+- Stakes are against the House bankroll. On testnet this is play money; anything beyond that would need legal review.
 - `@zama-fhe/relayer-sdk` 0.4.1 is the version Zama's Hardhat template pins. npm now marks it deprecated in favour of
   `@zama-fhe/sdk`; moving to that is a follow-up.
 

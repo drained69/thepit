@@ -1,8 +1,10 @@
 // Sepolia mode: the real game. Every position, strength and warlord decision lives on-chain as an
-// FHE ciphertext. This tab only ever decrypts what the contract's ACL grants to your wallet.
+// FHE ciphertext. This tab only ever decrypts what the contract's ACL grants to your wallet (or, in
+// spectator mode, what a player delegated to you through Zama's ACL).
 import { BrowserProvider, Contract, getAddress, hexlify, type Eip1193Provider, type Signer } from "ethers";
 import {
   DEAD,
+  UNKNOWN,
   type Backend,
   type Cell,
   type Order,
@@ -10,24 +12,43 @@ import {
   type Progress,
   type Reveal,
   type Snapshot,
+  type Wallet,
 } from "./types";
 
-type FhevmInstance = Awaited<ReturnType<typeof import("@zama-fhe/relayer-sdk/web").createInstance>>;
+type Sdk = typeof import("@zama-fhe/relayer-sdk/web");
+type FhevmInstance = Awaited<ReturnType<Sdk["createInstance"]>>;
+type Clear = Readonly<Record<`0x${string}`, bigint | boolean | `0x${string}`>>;
 
 const SEPOLIA_CHAIN_ID = 11155111n;
+const ZERO = "0x0000000000000000000000000000000000000000000000000000000000000000";
 
-const ABI = [
+const PIT_ABI = [
   "function startGame(bytes32 hqRow, bytes32 hqCol, bytes32 s0, bytes32 s1, bytes proof) returns (uint256)",
   "function commitOrders(uint256 gameId, bytes32 order0, bytes32 order1, bytes proof)",
   "function resolve(uint256 gameId)",
   "function finish(uint256 gameId, bytes cleartexts, bytes proof)",
+  "function placeStake(uint256 gameId, bytes32 amount, bytes proof)",
+  "function scout(uint256 gameId, uint8 foe)",
+  "function embers() view returns (address)",
   "function gameInfo(uint256 gameId) view returns (address player, uint8 turn, uint8 phase, uint8 outcome)",
   "function latestGameOf(address) view returns (uint256)",
   "function myHandles(uint256 gameId) view returns (bytes32[8])",
   "function viewHandles(uint256 gameId) view returns (bytes32[8])",
   "function statusHandles(uint256 gameId) view returns (bytes32[3])",
   "function revealHandles(uint256 gameId) view returns (bytes32[18])",
-  "event GameStarted(uint256 indexed gameId, address indexed player)",
+  "function embersHandles(uint256 gameId) view returns (bool staked, bytes32 stake, bytes32[4] intel, uint8[4] intelTurn)",
+];
+
+const EMBERS_ABI = [
+  "function claim()",
+  "function hasClaimed(address) view returns (bool)",
+  "function confidentialBalanceOf(address) view returns (bytes32)",
+  "function isOperator(address holder, address spender) view returns (bool)",
+  "function setOperator(address operator, uint48 until)",
+];
+
+const ACL_ABI = [
+  "function delegateForUserDecryption(address delegate, address contractAddress, uint64 expirationDate)",
 ];
 
 declare global {
@@ -42,16 +63,29 @@ export function chainAvailable(address: string | undefined): string | null {
   return null;
 }
 
+type Auth = { publicKey: string; privateKey: string; signature: string; start: number; days: number };
+
 export class SepoliaBackend implements Backend {
-  readonly label = "Sepolia (encrypted with Zama FHEVM)";
+  readonly label: string;
   private signer!: Signer;
   private user!: string;
   private pit!: Contract;
+  private embers!: Contract;
+  private embersAddress!: string;
+  private sdk!: Sdk;
   private fhe!: FhevmInstance;
   private gameId = 0n;
-  private decryptAuth?: { publicKey: string; privateKey: string; signature: string; start: number; days: number };
+  private auth?: Auth;
 
-  constructor(private readonly address: string) {}
+  /** @param watching a player address to spectate (read-only, via delegated decryption). */
+  constructor(
+    private readonly address: string,
+    readonly watching?: string,
+  ) {
+    this.label = watching
+      ? `Spectating ${watching.slice(0, 6)}…${watching.slice(-4)} (Sepolia)`
+      : "Sepolia (encrypted with Zama FHEVM)";
+  }
 
   /** Connect the wallet, switch to Sepolia and load the Zama relayer SDK (WASM). */
   async connect(progress: Progress) {
@@ -65,25 +99,36 @@ export class SepoliaBackend implements Backend {
     }
     this.signer = await new BrowserProvider(eth).getSigner();
     this.user = getAddress(await this.signer.getAddress());
-    this.pit = new Contract(this.address, ABI, this.signer);
+    this.pit = new Contract(this.address, PIT_ABI, this.signer);
+    this.embersAddress = getAddress(await this.pit.embers());
+    this.embers = new Contract(this.embersAddress, EMBERS_ABI, this.signer);
 
     progress("Loading Zama FHE (WASM)…");
-    const sdk = await import("@zama-fhe/relayer-sdk/web");
-    await sdk.initSDK();
-    this.fhe = await sdk.createInstance({ ...sdk.SepoliaConfig, network: eth });
+    this.sdk = await import("@zama-fhe/relayer-sdk/web");
+    await this.sdk.initSDK();
+    this.fhe = await this.sdk.createInstance({ ...this.sdk.SepoliaConfig, network: eth });
   }
 
-  /** Returns the snapshot of your latest unfinished game, if any. */
+  /** Your latest unfinished game (or, when spectating, the watched player's latest game). */
   async resume(progress: Progress): Promise<Snapshot | null> {
-    const id: bigint = await this.pit.latestGameOf(this.user);
-    if (id === 0n) return null;
+    const owner = this.watching ? getAddress(this.watching) : this.user;
+    const id: bigint = await this.pit.latestGameOf(owner);
+    if (id === 0n) {
+      if (this.watching) throw new Error("That player has no game yet.");
+      return null;
+    }
     const info = await this.pit.gameInfo(id);
-    if (Number(info.phase) === 2) return null; // Over
+    if (!this.watching && Number(info.phase) === 2) return null; // Over
     this.gameId = id;
-    if (Number(info.phase) === 1) {
+    if (!this.watching && Number(info.phase) === 1) {
       progress("Finishing last turn (resolve)…");
       await (await this.pit.resolve(id)).wait();
     }
+    return this.snapshot(progress);
+  }
+
+  /** Spectator refresh. */
+  async refresh(progress: Progress): Promise<Snapshot> {
     return this.snapshot(progress);
   }
 
@@ -127,10 +172,11 @@ export class SepoliaBackend implements Backend {
   }
 
   async finish(progress: Progress): Promise<Reveal> {
+    const before = await this.balanceOrNull(progress);
     progress("Asking the Zama KMS to sign the outcome…");
     const sh: string[] = await this.pit.statusHandles(this.gameId);
     const res = await this.fhe.publicDecrypt([...sh]);
-    progress("Proving the outcome on-chain…");
+    progress("Proving the outcome on-chain (and paying out any stake)…");
     await (await this.pit.finish(this.gameId, res.abiEncodedClearValues, res.decryptionProof)).wait();
 
     progress("The fog lifts: decrypting the House…");
@@ -139,6 +185,8 @@ export class SepoliaBackend implements Backend {
     const v = (i: number) => Number(pub.clearValues[rh[i] as `0x${string}`]);
     const info = await this.pit.gameInfo(this.gameId);
     const outcome = (["", "Victory", "Defeat", "Survived"] as const)[Number(info.outcome)] as Outcome;
+    const e = await this.pit.embersHandles(this.gameId);
+    const after = e.staked ? await this.balanceOrNull(progress) : null;
     return {
       outcome,
       foes: [0, 1, 2, 3].map((f) => ({ r: v(f * 3), c: v(f * 3 + 1), s: v(f * 3 + 2) })),
@@ -148,20 +196,80 @@ export class SepoliaBackend implements Backend {
       ],
       aggression: [v(16), v(17)],
       proof: res.decryptionProof,
+      payout: e.staked && before !== null && after !== null ? after - before : undefined,
     };
   }
 
-  // -----------------------------------------------------------------------------------------------
+  // ---------------------------------------------------------------------------------------------
+  // Embers (ERC-7984 confidential token)
+  // ---------------------------------------------------------------------------------------------
+
+  async wallet(progress: Progress): Promise<Wallet> {
+    const claimed: boolean = await this.embers.hasClaimed(this.user);
+    return { balance: (await this.balanceOrNull(progress)) ?? 0, claimed };
+  }
+
+  async claim(progress: Progress): Promise<Wallet> {
+    progress("Claiming 100 embers from the faucet…");
+    await (await this.embers.claim()).wait();
+    return this.wallet(progress);
+  }
+
+  async stake(amount: number, progress: Progress): Promise<Snapshot> {
+    await this.ensureOperator(progress);
+    progress(`Encrypting a stake of ${amount} embers…`);
+    const enc = await this.fhe.createEncryptedInput(this.address, this.user).add64(amount).encrypt();
+    progress("Placing your sealed stake…");
+    await (await this.pit.placeStake(this.gameId, hexlify(enc.handles[0]), hexlify(enc.inputProof))).wait();
+    return this.snapshot(progress);
+  }
+
+  async scout(foe: number, progress: Progress): Promise<Snapshot> {
+    await this.ensureOperator(progress);
+    progress("Paying a scout (encrypted transfer)…");
+    await (await this.pit.scout(this.gameId, foe)).wait();
+    return this.snapshot(progress);
+  }
+
+  /** Let `friend` watch your games: Zama ACL user-decryption delegation for this contract, 24 h. */
+  async delegate(friend: string, progress: Progress) {
+    progress("Delegating your view through Zama's ACL…");
+    const acl = new Contract(this.sdk.SepoliaConfig.aclContractAddress, ACL_ABI, this.signer);
+    const expiry = Math.floor(Date.now() / 1000) + 24 * 3600;
+    await (await acl.delegateForUserDecryption(getAddress(friend), this.address, expiry)).wait();
+  }
+
+  // ---------------------------------------------------------------------------------------------
+
+  private async ensureOperator(progress: Progress) {
+    if (await this.embers.isOperator(this.user, this.address)) return;
+    progress("Allowing ThePit to move your embers (ERC-7984 operator, 30 days)…");
+    const until = Math.floor(Date.now() / 1000) + 30 * 24 * 3600;
+    await (await this.embers.setOperator(this.address, until)).wait();
+  }
+
+  private async balanceOrNull(progress: Progress): Promise<number | null> {
+    if (this.watching) return null;
+    const h: string = await this.embers.confidentialBalanceOf(this.user);
+    if (h === ZERO) return 0;
+    const clear = await this.userDecrypt([{ handle: h, contractAddress: this.embersAddress }], progress);
+    return Number(clear[h as `0x${string}`]);
+  }
 
   private async snapshot(progress: Progress): Promise<Snapshot> {
-    const [info, mh, vh, sh] = await Promise.all([
+    const [info, mh, vh, sh, eh] = await Promise.all([
       this.pit.gameInfo(this.gameId),
       this.pit.myHandles(this.gameId),
       this.pit.viewHandles(this.gameId),
       this.pit.statusHandles(this.gameId),
+      this.pit.embersHandles(this.gameId),
     ]);
-    progress("Decrypting what only you can see…");
-    const mine = await this.userDecrypt([...mh, ...vh]);
+    const handles = [...mh, ...vh, ...eh.intel, ...(eh.staked ? [eh.stake] : [])] as string[];
+    progress(this.watching ? "Decrypting the view they shared with you…" : "Decrypting what only you can see…");
+    const mine = await this.userDecrypt(
+      handles.map((handle) => ({ handle, contractAddress: this.address })),
+      progress,
+    );
     const n = (h: string) => Number(mine[h as `0x${string}`]);
     progress("Reading the public status flags…");
     const status = await this.fhe.publicDecrypt([...sh]);
@@ -177,34 +285,65 @@ export class SepoliaBackend implements Backend {
       }),
       lost: b(sh[0]),
       down: [b(sh[1]), b(sh[2])],
+      stake: eh.staked ? n(eh.stake) : null,
+      intel: [0, 1, 2, 3].map((f) => {
+        const s = n(eh.intel[f]);
+        return s === UNKNOWN ? null : { s, turn: Number(eh.intelTurn[f]) };
+      }),
     };
   }
 
-  /** User decryption: one wallet signature per session authorises the relayer to re-encrypt for you. */
-  private async userDecrypt(handles: string[]) {
-    if (!this.decryptAuth) {
+  /**
+   * One wallet signature per session authorises the relayer to re-encrypt values for this tab.
+   * As a spectator the signature is a *delegated* request on behalf of the watched player.
+   */
+  private async userDecrypt(pairs: { handle: string; contractAddress: string }[], progress: Progress): Promise<Clear> {
+    // A spectator is only delegated for ThePit, so their request must name that contract alone.
+    const contracts = this.watching ? [this.address] : [this.address, this.embersAddress];
+    if (!this.auth) {
+      progress("Sign once to decrypt your view for this session…");
       const { publicKey, privateKey } = this.fhe.generateKeypair();
       const start = Math.floor(Date.now() / 1000);
       const days = 1;
-      const eip712 = this.fhe.createEIP712(publicKey, [this.address], start, days);
-      const signature = await this.signer.signTypedData(
-        eip712.domain,
-        { UserDecryptRequestVerification: [...eip712.types.UserDecryptRequestVerification] },
-        eip712.message,
-      );
-      this.decryptAuth = { publicKey, privateKey, signature: signature.replace(/^0x/, ""), start, days };
+      let signature: string;
+      if (this.watching) {
+        const eip = this.fhe.createDelegatedUserDecryptEIP712(
+          publicKey,
+          contracts,
+          getAddress(this.watching),
+          start,
+          days,
+        );
+        signature = await this.signer.signTypedData(
+          eip.domain,
+          { DelegatedUserDecryptRequestVerification: [...eip.types.DelegatedUserDecryptRequestVerification] },
+          eip.message,
+        );
+      } else {
+        const eip = this.fhe.createEIP712(publicKey, contracts, start, days);
+        signature = await this.signer.signTypedData(
+          eip.domain,
+          { UserDecryptRequestVerification: [...eip.types.UserDecryptRequestVerification] },
+          eip.message,
+        );
+      }
+      this.auth = { publicKey, privateKey, signature: signature.replace(/^0x/, ""), start, days };
     }
-    const a = this.decryptAuth;
-    const unique = [...new Set(handles)];
-    return this.fhe.userDecrypt(
-      unique.map((handle) => ({ handle, contractAddress: this.address })),
-      a.privateKey,
-      a.publicKey,
-      a.signature,
-      [this.address],
-      this.user,
-      a.start,
-      a.days,
-    );
+    const a = this.auth;
+    const unique = [...new Map(pairs.map((p) => [p.handle, p])).values()];
+    if (this.watching) {
+      return this.fhe.delegatedUserDecrypt(
+        unique,
+        a.privateKey,
+        a.publicKey,
+        a.signature,
+        contracts,
+        getAddress(this.watching),
+        this.user,
+        a.start,
+        a.days,
+      );
+    }
+    return this.fhe.userDecrypt(unique, a.privateKey, a.publicKey, a.signature, contracts, this.user, a.start, a.days);
   }
 }

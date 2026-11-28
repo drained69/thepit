@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause-Clear
 pragma solidity ^0.8.24;
 
-import {FHE, ebool, euint8, externalEuint8} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, ebool, euint8, euint64, externalEuint8, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
+import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 
 /// @title ThePit: a fog-of-war strategy game where even the developer cannot see the map
 /// @notice You command two armies and hide a throne in the bottom half of a 6x6 pit. Two warlords
@@ -12,6 +13,7 @@ import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 /// @dev Board cells are (row, col) with 0 <= row, col <= 5. A dead army sits at (DEAD, DEAD).
 ///      Each turn is two transactions: `commitOrders` (your moves + warlord moves) and `resolve`
 ///      (battles, throne captures, vision). The split keeps each transaction under the 20M HCU cap.
+///      Embers (an ERC-7984 confidential token) add an encrypted stake and paid scouting on top.
 contract ThePit is ZamaEthereumConfig {
     // ---------------------------------------------------------------------------------------------
     // Rules
@@ -25,6 +27,18 @@ contract ThePit is ZamaEthereumConfig {
     uint8 public constant STRENGTH_BUDGET = 12;
     uint8 public constant ARMIES = 2;
     uint8 public constant FOES = 4; // foes 0,1 belong to warlord 0; foes 2,3 to warlord 1
+
+    /// @notice Largest stake accepted (larger encrypted stakes are clamped to it).
+    uint64 public constant MAX_STAKE = 50;
+    /// @notice A Victory pays this multiple of the stake; Survived refunds it; Defeat keeps it.
+    uint64 public constant VICTORY_MULTIPLIER = 3;
+    /// @notice Embers to learn the true strength of a foe you can currently see.
+    uint64 public constant SCOUT_PRICE = 5;
+    /// @notice Intel value meaning "unknown" (not scouted, not visible when scouted, or unpaid).
+    uint8 public constant UNKNOWN = 255;
+
+    /// @notice The confidential token used for stakes and scouting.
+    IERC7984 public immutable embers;
 
     // Orders: 0 hold, 1 north (row-1), 2 south (row+1), 3 west (col-1), 4 east (col+1)
 
@@ -63,6 +77,10 @@ contract ThePit is ZamaEthereumConfig {
         ebool[2] down;
         euint8[4] viewR;
         euint8[4] viewC;
+        bool staked;
+        euint64 stake;
+        euint8[4] intel;
+        uint8[4] intelTurn;
     }
 
     mapping(uint256 gameId => Game game) private _games;
@@ -73,11 +91,20 @@ contract ThePit is ZamaEthereumConfig {
     event OrdersSealed(uint256 indexed gameId, uint8 turn);
     event TurnResolved(uint256 indexed gameId, uint8 turn);
     event GameOver(uint256 indexed gameId, Outcome outcome, uint8 turn);
+    event Staked(uint256 indexed gameId);
+    event Scouted(uint256 indexed gameId, uint8 foe, uint8 turn);
+    event PaidOut(uint256 indexed gameId, uint64 multiplier);
 
     error NotPlayer();
     error WrongPhase();
     error NotOver();
     error UnknownGame();
+    error AlreadyStaked();
+    error BadFoe();
+
+    constructor(IERC7984 embers_) {
+        embers = embers_;
+    }
 
     modifier onlyPlayer(uint256 gameId) {
         if (_games[gameId].player != msg.sender) revert NotPlayer();
@@ -142,9 +169,11 @@ contract ThePit is ZamaEthereumConfig {
         g.lost = FHE.eq(g.hqR, DEAD);
 
         euint8 unseen = FHE.asEuint8(DEAD);
+        euint8 unknown = FHE.asEuint8(UNKNOWN);
         for (uint8 i = 0; i < FOES; ++i) {
             g.viewR[i] = unseen;
             g.viewC[i] = unseen;
+            g.intel[i] = unknown;
         }
     }
 
@@ -152,6 +181,48 @@ contract ThePit is ZamaEthereumConfig {
         f.r = FHE.randEuint8(2); // rows 0..1
         f.c = FHE.add(FHE.randEuint8(4), w == 0 ? 0 : 2); // cols 0..3 or 2..5
         f.s = FHE.randEuint8(8); // strength 0..7
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Embers: encrypted stake and paid scouting (ERC-7984)
+    // ---------------------------------------------------------------------------------------------
+
+    /// @notice Stake an encrypted amount of embers on this descent, before your first turn.
+    ///         Nobody, not even the House, learns how much you staked. Requires
+    ///         `embers.setOperator(address(this), until)` first. If your balance is too low the
+    ///         ERC-7984 transfer moves 0 and your stake is simply 0.
+    function placeStake(uint256 gameId, externalEuint64 amount, bytes calldata proof) external onlyPlayer(gameId) {
+        Game storage g = _games[gameId];
+        if (g.phase != Phase.Orders || g.turn != 0) revert WrongPhase();
+        if (g.staked) revert AlreadyStaked();
+        euint64 wanted = FHE.min(FHE.fromExternal(amount, proof), MAX_STAKE);
+        FHE.allowTransient(wanted, address(embers));
+        euint64 taken = embers.confidentialTransferFrom(msg.sender, address(this), wanted);
+        g.stake = taken;
+        g.staked = true;
+        FHE.allowThis(taken);
+        FHE.allow(taken, msg.sender);
+        emit Staked(gameId);
+    }
+
+    /// @notice Pay SCOUT_PRICE embers to learn the true strength of foe `foe`, as it is right now.
+    ///         You are only charged if that foe is currently in sight; otherwise (or if you cannot pay)
+    ///         the intel reads UNKNOWN. Payment, check and reveal all happen under encryption.
+    function scout(uint256 gameId, uint8 foe) external onlyPlayer(gameId) {
+        Game storage g = _games[gameId];
+        if (g.phase != Phase.Orders) revert WrongPhase();
+        if (foe >= FOES) revert BadFoe();
+
+        ebool seen = FHE.ne(g.viewR[foe], DEAD);
+        euint64 price = FHE.select(seen, FHE.asEuint64(SCOUT_PRICE), FHE.asEuint64(0));
+        FHE.allowTransient(price, address(embers));
+        euint64 paid = embers.confidentialTransferFrom(msg.sender, address(this), price);
+        ebool ok = FHE.and(seen, FHE.eq(paid, SCOUT_PRICE));
+
+        g.intel[foe] = FHE.select(ok, g.foes[foe].s, FHE.asEuint8(UNKNOWN));
+        g.intelTurn[foe] = g.turn;
+        _own(g.intel[foe], msg.sender);
+        emit Scouted(gameId, foe, g.turn);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -239,8 +310,26 @@ contract ThePit is ZamaEthereumConfig {
         g.outcome = outcome;
         g.phase = Phase.Over;
 
+        _payout(g, gameId, outcome);
         _liftFog(g);
         emit GameOver(gameId, outcome, g.turn);
+    }
+
+    /// @dev Victory pays VICTORY_MULTIPLIER x stake, Survived refunds, Defeat keeps it. Amounts stay
+    ///      encrypted. If the bankroll cannot cover a payout, ERC-7984 transfers 0 instead of reverting.
+    function _payout(Game storage g, uint256 gameId, Outcome outcome) private {
+        if (!g.staked) return;
+        uint64 multiplier =
+            outcome == Outcome.Victory
+                ? VICTORY_MULTIPLIER
+                : outcome == Outcome.Survived
+                    ? 1
+                    : 0;
+        if (multiplier == 0) return;
+        euint64 payout = FHE.mul(g.stake, multiplier);
+        FHE.allowTransient(payout, address(embers));
+        embers.confidentialTransfer(g.player, payout);
+        emit PaidOut(gameId, multiplier);
     }
 
     /// @dev The fog lifts: every hidden value of this game becomes publicly decryptable.
@@ -292,6 +381,20 @@ contract ThePit is ZamaEthereumConfig {
             h[i * 2] = FHE.toBytes32(g.viewR[i]);
             h[i * 2 + 1] = FHE.toBytes32(g.viewC[i]);
         }
+    }
+
+    /// @notice Your encrypted stake (bytes32(0) if none) and scouting intel [s0..s3] with the turn
+    ///         each was bought. Intel UNKNOWN (255) means not scouted or not visible at the time.
+    function embersHandles(
+        uint256 gameId
+    ) external view returns (bool staked, bytes32 stake, bytes32[4] memory intel, uint8[4] memory intelTurn) {
+        Game storage g = _games[gameId];
+        staked = g.staked;
+        stake = FHE.toBytes32(g.stake);
+        for (uint8 i = 0; i < FOES; ++i) {
+            intel[i] = FHE.toBytes32(g.intel[i]);
+        }
+        intelTurn = g.intelTurn;
     }
 
     /// @notice Public flags [lost, throne0Down, throne1Down]. Anyone can decrypt these.
@@ -463,6 +566,7 @@ contract ThePit is ZamaEthereumConfig {
             FHE.allowThis(g.foes[i].s);
             _own(g.viewR[i], p);
             _own(g.viewC[i], p);
+            _own(g.intel[i], p);
         }
         for (uint8 w = 0; w < 2; ++w) {
             FHE.allowThis(g.foeHqR[w]);

@@ -2,6 +2,10 @@ export const SIZE = 6;
 export const DEAD = 31;
 export const MAX_TURNS = 30;
 export const BUDGET = 12;
+export const MAX_STAKE = 50;
+export const SCOUT_PRICE = 5;
+export const VICTORY_MULTIPLIER = 3;
+export const UNKNOWN = 255;
 
 /** 0 hold, 1 north, 2 south, 3 west, 4 east (same encoding as the contract). */
 export type Order = 0 | 1 | 2 | 3 | 4;
@@ -17,7 +21,14 @@ export type Snapshot = {
   view: Cell[];
   lost: boolean;
   down: [boolean, boolean];
+  /** Your stake in embers (null if you did not stake). */
+  stake: number | null;
+  /** Scouted strength per foe, with the turn it was bought (null = never scouted / unknown). */
+  intel: ({ s: number; turn: number } | null)[];
 };
+
+/** Your Embers (ERC-7984) wallet, decrypted for you only. */
+export type Wallet = { balance: number; claimed: boolean };
 
 export type Outcome = "Victory" | "Defeat" | "Survived";
 
@@ -28,6 +39,8 @@ export type Reveal = {
   foeHq: Cell[];
   aggression: number[];
   proof?: string;
+  /** Embers paid back to you (stake x multiplier), if you staked. */
+  payout?: number;
 };
 
 export type Progress = (msg: string) => void;
@@ -37,6 +50,17 @@ export interface Backend {
   start(hq: Cell, s0: number, s1: number, progress: Progress): Promise<Snapshot>;
   play(o0: Order, o1: Order, progress: Progress): Promise<Snapshot>;
   finish(progress: Progress): Promise<Reveal>;
+  wallet(progress: Progress): Promise<Wallet>;
+  claim(progress: Progress): Promise<Wallet>;
+  /** Stake embers before your first turn. */
+  stake(amount: number, progress: Progress): Promise<Snapshot>;
+  /** Pay SCOUT_PRICE to learn a visible foe's strength. */
+  scout(foe: number, progress: Progress): Promise<Snapshot>;
+}
+
+export function payoutFor(outcome: Outcome, stake: number | null): number {
+  if (!stake) return 0;
+  return outcome === "Victory" ? stake * VICTORY_MULTIPLIER : outcome === "Survived" ? stake : 0;
 }
 
 export function isOver(s: Snapshot): Outcome | null {
