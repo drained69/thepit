@@ -1,0 +1,345 @@
+// Duel mode on Sepolia: two players, one pit, sealed simultaneous orders. Each wallet decrypts only its
+// own side and what its own armies can see; nothing else about the rival is ever readable until the end.
+import { BrowserProvider, Contract, getAddress, hexlify, type Signer } from "ethers";
+import {
+  DEAD,
+  type Backend,
+  type Cell,
+  type Difficulty,
+  type Hall,
+  type Order,
+  type Outcome,
+  type Progress,
+  type Reveal,
+  type Snapshot,
+  type Wallet,
+} from "./types";
+
+type Sdk = typeof import("@zama-fhe/relayer-sdk/web");
+type FhevmInstance = Awaited<ReturnType<Sdk["createInstance"]>>;
+type Clear = Readonly<Record<`0x${string}`, bigint | boolean | `0x${string}`>>;
+
+const ZERO = "0x0000000000000000000000000000000000000000000000000000000000000000";
+const POLL_MS = 5000;
+
+const DUEL_ABI = [
+  "function createDuel(bytes32 hqRow, bytes32 hqCol, bytes32 s0, bytes32 s1, bytes proof) returns (uint256)",
+  "function joinDuel(uint256 duelId, bytes32 hqRow, bytes32 hqCol, bytes32 s0, bytes32 s1, bytes proof)",
+  "function cancelDuel(uint256 duelId)",
+  "function placeStake(uint256 duelId, bytes32 amount, bytes proof)",
+  "function commitOrders(uint256 duelId, bytes32 order0, bytes32 order1, bytes proof)",
+  "function claimTimeout(uint256 duelId, bytes cleartexts, bytes proof)",
+  "function finish(uint256 duelId, bytes cleartexts, bytes proof)",
+  "function embers() view returns (address)",
+  "function latestDuelOf(address) view returns (uint256)",
+  "function recordOf(address) view returns (uint32 wins, uint32 losses, uint32 draws)",
+  "function duelInfo(uint256 duelId) view returns (address[2] players, uint8 turn, uint8 status, uint8 outcome, uint8 reason, uint64 deadline, bool[2] committed, bool[2] staked)",
+  "function sideHandles(uint256 duelId, uint8 side) view returns (bytes32[8])",
+  "function viewHandles(uint256 duelId, uint8 side) view returns (bytes32[4])",
+  "function statusHandles(uint256 duelId) view returns (bytes32[2])",
+  "function stakeHandle(uint256 duelId, uint8 side) view returns (bytes32)",
+];
+
+const EMBERS_ABI = [
+  "function claim()",
+  "function hasClaimed(address) view returns (bool)",
+  "function confidentialBalanceOf(address) view returns (bytes32)",
+  "function isOperator(address holder, address spender) view returns (bool)",
+  "function setOperator(address operator, uint48 until)",
+];
+
+const STATUS = { Open: 0, Active: 1, Over: 2, Cancelled: 3 } as const;
+
+export type DuelState = {
+  id: number;
+  side: 0 | 1;
+  rival: string | null;
+  status: number;
+  committed: [boolean, boolean];
+  deadline: number;
+  /** The rival missed the deadline after you sealed: you can claim a forfeit win. */
+  canClaim: boolean;
+};
+
+export class DuelBackend implements Backend {
+  readonly label = "Duel on Sepolia (encrypted with Zama FHEVM)";
+  readonly kind = "duel";
+  duel: DuelState | null = null;
+  private signer!: Signer;
+  private user!: string;
+  private arena!: Contract;
+  private embers!: Contract;
+  private embersAddress!: string;
+  private fhe!: FhevmInstance;
+  private auth?: { publicKey: string; privateKey: string; signature: string; start: number; days: number };
+
+  /** @param invite a duel id to join (from an invite link); omit to create a new duel. */
+  constructor(
+    private readonly address: string,
+    readonly invite?: number,
+  ) {}
+
+  inviteLink(): string {
+    const u = new URL(location.href);
+    u.searchParams.set("duel", String(this.duel?.id ?? ""));
+    u.searchParams.set("arena", this.address);
+    return u.toString();
+  }
+
+  async connect(progress: Progress) {
+    progress("Connecting wallet…");
+    const eth = window.ethereum!;
+    const provider = new BrowserProvider(eth);
+    await provider.send("eth_requestAccounts", []);
+    if ((await provider.getNetwork()).chainId !== 11155111n) {
+      progress("Switching to Sepolia…");
+      await provider.send("wallet_switchEthereumChain", [{ chainId: "0xaa36a7" }]);
+    }
+    this.signer = await new BrowserProvider(eth).getSigner();
+    this.user = getAddress(await this.signer.getAddress());
+    this.arena = new Contract(this.address, DUEL_ABI, this.signer);
+    this.embersAddress = getAddress(await this.arena.embers());
+    this.embers = new Contract(this.embersAddress, EMBERS_ABI, this.signer);
+    progress("Loading Zama FHE (WASM)…");
+    const sdk = await import("@zama-fhe/relayer-sdk/web");
+    await sdk.initSDK();
+    this.fhe = await sdk.createInstance({ ...sdk.SepoliaConfig, network: eth });
+  }
+
+  /** Your latest duel that is still open or active, if any (and not a different invite). */
+  async resume(progress: Progress): Promise<Snapshot | null> {
+    const id = Number(await this.arena.latestDuelOf(this.user));
+    if (!id || (this.invite && this.invite !== id)) return null;
+    await this.load(id);
+    if (!this.duel || this.duel.status > STATUS.Active) return null;
+    return this.snapshot(progress);
+  }
+
+  async start(hq: Cell, s0: number, s1: number, _d: Difficulty, progress: Progress): Promise<Snapshot> {
+    progress("Encrypting your throne and strengths…");
+    const enc = await this.fhe
+      .createEncryptedInput(this.address, this.user)
+      .add8(hq.r)
+      .add8(hq.c)
+      .add8(s0)
+      .add8(s1)
+      .encrypt();
+    const args = [
+      hexlify(enc.handles[0]),
+      hexlify(enc.handles[1]),
+      hexlify(enc.handles[2]),
+      hexlify(enc.handles[3]),
+      hexlify(enc.inputProof),
+    ];
+    if (this.invite) {
+      progress(`Joining duel #${this.invite}…`);
+      await (await this.arena.joinDuel(this.invite, ...args)).wait();
+      await this.load(this.invite);
+    } else {
+      progress("Opening a duel…");
+      await (await this.arena.createDuel(...args)).wait();
+      await this.load(Number(await this.arena.latestDuelOf(this.user)));
+    }
+    return this.snapshot(progress);
+  }
+
+  async play(o0: Order, o1: Order, progress: Progress): Promise<Snapshot> {
+    const d = this.duel!;
+    await this.waitFor(
+      () => this.duel!.status !== STATUS.Open,
+      () => `Waiting for a rival to join duel #${d.id}. Invite link: ${this.inviteLink()}`,
+      progress,
+    );
+    const turn = (await this.info()).turn;
+    progress("Encrypting your orders…");
+    const enc = await this.fhe.createEncryptedInput(this.address, this.user).add8(o0).add8(o1).encrypt();
+    progress("Sealing your orders…");
+    await (
+      await this.arena.commitOrders(d.id, hexlify(enc.handles[0]), hexlify(enc.handles[1]), hexlify(enc.inputProof))
+    ).wait();
+    // If you sealed second, that transaction already resolved the turn.
+    await this.waitFor(
+      async () => {
+        const i = await this.info();
+        return i.turn > turn || i.status !== STATUS.Active || Date.now() / 1000 > i.deadline;
+      },
+      () => {
+        const left = Math.max(0, Math.round(this.duel!.deadline - Date.now() / 1000));
+        return `Orders sealed. Waiting for your rival's orders (${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left)…`;
+      },
+      progress,
+    );
+    return this.snapshot(progress);
+  }
+
+  /** After the deadline, end a duel your rival abandoned (or a draw if neither of you sealed). */
+  async claimTimeout(progress: Progress): Promise<void> {
+    progress("Asking the Zama KMS to sign the duel status…");
+    const sh: string[] = await this.arena.statusHandles(this.duel!.id);
+    const res = await this.fhe.publicDecrypt([...sh]);
+    progress("Claiming the timeout on-chain…");
+    await (await this.arena.claimTimeout(this.duel!.id, res.abiEncodedClearValues, res.decryptionProof)).wait();
+    await this.load(this.duel!.id);
+  }
+
+  async finish(progress: Progress): Promise<Reveal> {
+    const d = this.duel!;
+    const before = await this.balance(progress);
+    await this.load(d.id);
+    if (this.duel!.status === STATUS.Active) {
+      progress("Asking the Zama KMS to sign the outcome…");
+      const sh: string[] = await this.arena.statusHandles(d.id);
+      const res = await this.fhe.publicDecrypt([...sh]);
+      progress("Proving the outcome on-chain (and settling the stakes)…");
+      await (await this.arena.finish(d.id, res.abiEncodedClearValues, res.decryptionProof)).wait();
+    }
+    progress("The fog lifts: decrypting your rival's side…");
+    const info = await this.arena.duelInfo(d.id);
+    const rh: string[] = await this.arena.sideHandles(d.id, 1 - d.side);
+    const pub = await this.fhe.publicDecrypt([...rh]);
+    const v = (i: number) => Number(pub.clearValues[rh[i] as `0x${string}`]);
+    const outcome = Number(info.outcome);
+    const mine = d.side === 0 ? 1 : 2;
+    const result: Outcome = outcome === 3 ? "Draw" : outcome === mine ? "Victory" : "Defeat";
+    const after = await this.balance(progress);
+    const staked = (info.staked as boolean[]).some(Boolean);
+    return {
+      outcome: result,
+      foes: [0, 1].map((m) => ({ r: v(m * 3), c: v(m * 3 + 1), s: v(m * 3 + 2) })),
+      foeHq: [{ r: v(6), c: v(7) }],
+      aggression: [],
+      payout: staked ? after - before : undefined,
+      proof: "kms",
+    };
+  }
+
+  async hall(): Promise<Hall> {
+    const r = await this.arena.recordOf(this.user);
+    const [w, l, d] = [Number(r.wins), Number(r.losses), Number(r.draws)];
+    return {
+      records: [],
+      mine: { finished: w + l + d, victories: w, defeats: l, survived: d, best: null },
+      me: this.user,
+    };
+  }
+
+  async wallet(progress: Progress): Promise<Wallet> {
+    return { balance: await this.balance(progress), claimed: await this.embers.hasClaimed(this.user) };
+  }
+
+  async claim(progress: Progress): Promise<Wallet> {
+    progress("Claiming 100 embers from the faucet…");
+    await (await this.embers.claim()).wait();
+    return this.wallet(progress);
+  }
+
+  async stake(amount: number, progress: Progress): Promise<Snapshot> {
+    if (!(await this.embers.hasClaimed(this.user))) {
+      progress("First stake: claiming your free 100 embers…");
+      await (await this.embers.claim()).wait();
+    }
+    if (!(await this.embers.isOperator(this.user, this.address))) {
+      progress("Allowing the duel arena to move your embers (ERC-7984 operator, 30 days)…");
+      await (await this.embers.setOperator(this.address, Math.floor(Date.now() / 1000) + 30 * 86400)).wait();
+    }
+    progress(`Sealing a wager of ${amount} embers. Your rival will never see the amount…`);
+    const enc = await this.fhe.createEncryptedInput(this.address, this.user).add64(amount).encrypt();
+    await (await this.arena.placeStake(this.duel!.id, hexlify(enc.handles[0]), hexlify(enc.inputProof))).wait();
+    return this.snapshot(progress);
+  }
+
+  async scout(): Promise<Snapshot> {
+    throw new Error("Scouting is a solo-mode feature.");
+  }
+
+  // ---------------------------------------------------------------------------------------------
+
+  private async info() {
+    const i = await this.arena.duelInfo(this.duel!.id);
+    const d = this.duel!;
+    d.status = Number(i.status);
+    d.committed = [i.committed[0], i.committed[1]];
+    d.deadline = Number(i.deadline);
+    d.rival = i.players[1 - d.side] === "0x0000000000000000000000000000000000000000" ? null : i.players[1 - d.side];
+    const late = d.status === STATUS.Active && Date.now() / 1000 > d.deadline;
+    d.canClaim = late && d.committed[d.side] && !d.committed[1 - d.side];
+    return { turn: Number(i.turn), status: d.status, deadline: d.deadline };
+  }
+
+  private async load(id: number) {
+    const i = await this.arena.duelInfo(id);
+    const side = getAddress(i.players[0]) === this.user ? 0 : 1;
+    this.duel = { id, side, rival: null, status: 0, committed: [false, false], deadline: 0, canClaim: false };
+    await this.info();
+  }
+
+  private async waitFor(done: () => boolean | Promise<boolean>, msg: () => string, progress: Progress) {
+    for (;;) {
+      await this.info();
+      if (await done()) return;
+      progress(msg());
+      await new Promise((r) => setTimeout(r, POLL_MS));
+    }
+  }
+
+  private async balance(progress: Progress): Promise<number> {
+    const h: string = await this.embers.confidentialBalanceOf(this.user);
+    if (h === ZERO) return 0;
+    const clear = await this.userDecrypt([{ handle: h, contractAddress: this.embersAddress }], progress);
+    return Number(clear[h as `0x${string}`]);
+  }
+
+  private async snapshot(progress: Progress): Promise<Snapshot> {
+    const d = this.duel!;
+    const { turn } = await this.info();
+    const [mh, vh, sh, stakeH] = await Promise.all([
+      this.arena.sideHandles(d.id, d.side),
+      this.arena.viewHandles(d.id, d.side),
+      this.arena.statusHandles(d.id),
+      this.arena.stakeHandle(d.id, d.side),
+    ]);
+    const staked = stakeH !== ZERO;
+    const handles = [...mh, ...vh, ...(staked ? [stakeH] : [])] as string[];
+    progress("Decrypting what only you can see…");
+    const clear = await this.userDecrypt(
+      handles.map((handle) => ({ handle, contractAddress: this.address })),
+      progress,
+    );
+    const n = (h: string) => Number(clear[h as `0x${string}`]);
+    const status = await this.fhe.publicDecrypt([...sh]);
+    const lost = (i: number) => Boolean(status.clearValues[sh[i] as `0x${string}`]);
+    const rivalLost = lost(1 - d.side);
+    return {
+      turn,
+      mine: [0, 1].map((m) => ({ r: n(mh[m * 3]), c: n(mh[m * 3 + 1]), s: n(mh[m * 3 + 2]) })),
+      hq: { r: n(mh[6]), c: n(mh[7]) },
+      view: [0, 1].map((k) => {
+        const r = n(vh[k * 2]);
+        return r === DEAD ? { r: DEAD, c: DEAD } : { r, c: n(vh[k * 2 + 1]) };
+      }),
+      lost: lost(d.side),
+      down: [rivalLost, rivalLost],
+      stake: staked ? n(stakeH) : null,
+      intel: [null, null],
+    };
+  }
+
+  private async userDecrypt(pairs: { handle: string; contractAddress: string }[], progress: Progress): Promise<Clear> {
+    const contracts = [this.address, this.embersAddress];
+    if (!this.auth) {
+      progress("Sign once to decrypt your side for this session…");
+      const { publicKey, privateKey } = this.fhe.generateKeypair();
+      const start = Math.floor(Date.now() / 1000);
+      const eip = this.fhe.createEIP712(publicKey, contracts, start, 1);
+      const signature = await this.signer.signTypedData(
+        eip.domain,
+        { UserDecryptRequestVerification: [...eip.types.UserDecryptRequestVerification] },
+        eip.message,
+      );
+      this.auth = { publicKey, privateKey, signature: signature.replace(/^0x/, ""), start, days: 1 };
+    }
+    const a = this.auth;
+    const unique = [...new Map(pairs.map((p) => [p.handle, p])).values()];
+    return this.fhe.userDecrypt(unique, a.privateKey, a.publicKey, a.signature, contracts, this.user, a.start, a.days);
+  }
+}

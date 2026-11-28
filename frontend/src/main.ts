@@ -1,4 +1,5 @@
 import { chainAvailable, SepoliaBackend } from "./chain";
+import { DuelBackend } from "./duel";
 import { PracticeBackend } from "./practice";
 import {
   BUDGET,
@@ -23,6 +24,13 @@ const PIT_ADDRESS: string | undefined =
   (import.meta.env.VITE_PIT_ADDRESS as string | undefined) ??
   undefined;
 
+const params = new URLSearchParams(location.search);
+/** The duel arena contract (ThePitDuel). */
+const ARENA_ADDRESS: string | undefined =
+  params.get("arena") ?? (import.meta.env.VITE_DUEL_ADDRESS as string | undefined) ?? undefined;
+/** Set when the page was opened from a duel invite link (?duel=ID). */
+const INVITE: number | undefined = Number(params.get("duel")) || undefined;
+
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const ARMY = ["A", "B"];
 const WARLORD = ["West", "East"];
@@ -35,7 +43,7 @@ type Phase = "setup" | "playing" | "over" | "revealed" | "watching";
 const state = {
   phase: "setup" as Phase,
   backend: null as Backend | null,
-  hq: { r: 5, c: 2 } as Cell,
+  hq: (INVITE ? { r: 0, c: 2 } : { r: 5, c: 2 }) as Cell,
   split: 6,
   snap: null as Snapshot | null,
   orders: [0, 0] as Order[],
@@ -52,7 +60,9 @@ type Ghost = (Cell & { turn: number }) | null;
 /** How many turns a "last seen" mark lingers. */
 const GHOST_TURNS = 3;
 
-const isChain = () => state.backend instanceof SepoliaBackend;
+const isChain = () => state.backend instanceof SepoliaBackend || state.backend instanceof DuelBackend;
+const isDuel = () => state.backend instanceof DuelBackend;
+const foeName = (i: number) => (isDuel() ? "Rival" : WARLORD[i >> 1]);
 
 const cellName = (p: Cell) => `${"ABCDEF"[p.c]}${p.r + 1}`;
 const alive = (p: Cell) => p.r < SIZE;
@@ -106,7 +116,7 @@ function renderBoard() {
       if (inZone(r, c)) cell.classList.add("zone");
 
       if (state.phase === "setup") {
-        if (r >= 3) {
+        if (INVITE ? r <= 2 : r >= 3) {
           cell.classList.add("pickable", "lit");
           cell.onclick = () => {
             state.hq = { r, c };
@@ -120,10 +130,13 @@ function renderBoard() {
         if (here(s.hq)) stack.append(throne(s.lost ? "mine fallen" : "mine", "Your throne"));
         if (rv) {
           rv.foeHq.forEach((h, w) => {
-            if (here(h)) stack.append(throne(`foe${s.down[w] ? " fallen" : ""}`, `${WARLORD[w]} throne`));
+            if (here(h))
+              stack.append(
+                throne(`foe${s.down[w] ? " fallen" : ""}`, isDuel() ? "Rival throne" : `${WARLORD[w]} throne`),
+              );
           });
           rv.foes.forEach((f, i) => {
-            if (here(f)) stack.append(unit(`${f.s}`, "foe revealed", `${WARLORD[i >> 1]} army, strength ${f.s}`));
+            if (here(f)) stack.append(unit(`${f.s}`, "foe revealed", `${foeName(i)} army, strength ${f.s}`));
           });
         } else {
           state.ghosts.forEach((g, i) => {
@@ -131,7 +144,7 @@ function renderBoard() {
             const age = s.turn - g.turn;
             if (age < 1 || age > GHOST_TURNS) return;
             stack.append(
-              unit("?", "foe ghost", `Last seen here ${age} turn${age > 1 ? "s" : ""} ago (${WARLORD[i >> 1]} army).`),
+              unit("?", "foe ghost", `Last seen here ${age} turn${age > 1 ? "s" : ""} ago (${foeName(i)} army).`),
             );
           });
           s.view.forEach((v, i) => {
@@ -142,9 +155,9 @@ function renderBoard() {
                 ? unit(
                     `${intel.s}`,
                     "foe intel",
-                    `${WARLORD[i >> 1]} army. Scouted on turn ${intel.turn}: strength ${intel.s}.`,
+                    `${foeName(i)} army. Scouted on turn ${intel.turn}: strength ${intel.s}.`,
                   )
-                : unit("?", "foe", `A ${WARLORD[i >> 1]} army. Strength unknown: scout it for ${SCOUT_PRICE} embers.`),
+                : unit("?", "foe", `A ${foeName(i)} army. Strength unknown: scout it for ${SCOUT_PRICE} embers.`),
             );
           });
         }
@@ -220,7 +233,7 @@ function renderScout() {
     row.className = "scout-row";
     const intel = s.intel[i];
     const label = document.createElement("span");
-    label.textContent = `${WARLORD[i >> 1]} army at ${cellName(v)}${intel ? ` · str ${intel.s} (turn ${intel.turn})` : ""}`;
+    label.textContent = `${foeName(i)} army at ${cellName(v)}${intel ? ` · str ${intel.s} (turn ${intel.turn})` : ""}`;
     const b = document.createElement("button");
     b.className = "btn";
     b.textContent = intel?.turn === s.turn ? "Scouted" : `Scout · ${SCOUT_PRICE} embers`;
@@ -266,6 +279,42 @@ async function loadHall() {
   busy(null);
 }
 
+function renderDuel() {
+  const box = $("scoutBox");
+  box.innerHTML = "";
+  const d = (state.backend as DuelBackend).duel;
+  if (!d) return;
+  const line = document.createElement("p");
+  line.className = "muted small duel-line";
+  line.textContent =
+    d.status === 0
+      ? `Duel #${d.id}: waiting for a rival. Seal your first orders now; they go in once someone joins.`
+      : `Duel #${d.id} vs ${d.rival ? `${d.rival.slice(0, 6)}…${d.rival.slice(-4)}` : "?"} · you hold the ${d.side === 0 ? "bottom" : "top"} half`;
+  box.append(line);
+  if (d.side === 0) {
+    const copy = document.createElement("button");
+    copy.className = "btn";
+    copy.textContent = "Copy invite link";
+    copy.onclick = async () => {
+      const link = (state.backend as DuelBackend).inviteLink();
+      try {
+        await navigator.clipboard.writeText(link);
+        log("Invite link copied. Send it to your rival.", "good");
+      } catch {
+        log(`Invite link: ${link}`, "gold");
+      }
+    };
+    box.append(copy);
+  }
+  if (d.canClaim) {
+    const claimBtn = document.createElement("button");
+    claimBtn.className = "btn primary";
+    claimBtn.textContent = "Rival ran out of time: claim the win";
+    claimBtn.onclick = claimForfeit;
+    box.append(claimBtn);
+  }
+}
+
 function renderWallet() {
   const w = state.wallet;
   const s = state.snap;
@@ -274,7 +323,7 @@ function renderWallet() {
   $("balance").textContent = w ? `${w.balance}` : "–";
   $("stakeShown").textContent = s?.stake != null ? `${s.stake}` : "none";
   $("claim").classList.toggle("hidden", !isChain() || !w || w.claimed);
-  $("share").classList.toggle("hidden", !isChain());
+  $("share").classList.toggle("hidden", !(state.backend instanceof SepoliaBackend));
 }
 
 function render() {
@@ -293,7 +342,9 @@ function render() {
 
   const hint =
     state.phase === "setup"
-      ? `Throne at ${cellName(state.hq)}. Warlord thrones hide in the dashed corners.`
+      ? INVITE
+        ? `Throne at ${cellName(state.hq)}. You are joining duel #${INVITE}: your half is the top three rows.`
+        : `Throne at ${cellName(state.hq)}. Warlord thrones hide in the dashed corners.`
       : state.phase === "playing"
         ? "You only see the cells next to your armies. Everything else is ciphertext."
         : state.phase === "watching"
@@ -305,8 +356,10 @@ function render() {
 
   if (state.phase === "playing") {
     renderOrders();
-    renderScout();
+    if (isDuel()) renderDuel();
+    else renderScout();
   }
+  $("thronesPanel").hidden = isDuel();
   renderWallet();
   renderHall();
   document.querySelectorAll<HTMLButtonElement>("#diffSeg button").forEach((b) => {
@@ -355,13 +408,21 @@ function enterOver() {
   const s = state.snap!;
   const outcome = isOver(s)!;
   state.phase = "over";
-  $("overTitle").textContent = outcome === "Victory" ? "Victory" : outcome === "Defeat" ? "Defeat" : "You survived";
+  const duel = isDuel();
+  $("overTitle").textContent =
+    outcome === "Victory" ? "Victory" : outcome === "Defeat" ? "Defeat" : duel ? "Draw" : "You survived";
   $("overText").textContent =
     outcome === "Victory"
-      ? "Both warlord thrones are yours."
+      ? duel
+        ? "Your rival's throne is yours."
+        : "Both warlord thrones are yours."
       : outcome === "Defeat"
-        ? "The House took your throne or broke both armies."
-        : `You held out for ${MAX_TURNS} turns.`;
+        ? duel
+          ? "Your rival took your throne or broke both armies (or you fell together: the proof will tell)."
+          : "The House took your throne or broke both armies."
+        : duel
+          ? `${MAX_TURNS} turns and both thrones still stand.`
+          : `You held out for ${MAX_TURNS} turns.`;
   log(`The game is over: ${outcome}.`, outcome === "Victory" ? "good" : outcome === "Defeat" ? "bad" : "gold");
 }
 
@@ -474,17 +535,36 @@ async function scout(foe: number) {
   render();
 }
 
+async function claimForfeit() {
+  const b = state.backend as DuelBackend;
+  const ok = await run(async () => {
+    await b.claimTimeout(busy);
+    return true;
+  });
+  if (!ok) return;
+  log("Timeout claimed on-chain.", "good");
+  state.phase = "over";
+  await finish();
+}
+
 async function finish() {
   const rv = await run(() => state.backend!.finish(busy));
   if (!rv) return;
   state.reveal = rv;
   state.phase = "revealed";
-  const temper = (a: number) => (a >= 2 ? "hunted you half the time" : "mostly wandered");
-  rv.foeHq.forEach((h, w) =>
-    log(`The ${WARLORD[w]} throne was at ${cellName(h)}; that warlord ${temper(rv.aggression[w])}.`, "gold"),
-  );
-  const decoys = rv.foes.filter((f) => f.s === 0 && alive(f)).length;
-  if (decoys) log(`${decoys} of the surviving House armies were decoys.`, "gold");
+  if (isDuel()) {
+    log(`Final result: ${rv.outcome}. Your rival's throne was at ${cellName(rv.foeHq[0])}.`, "gold");
+    const decoys = rv.foes.filter((f) => f.s === 0 && alive(f)).length;
+    if (decoys)
+      log(`${decoys} of your rival's surviving armies ${decoys > 1 ? "were decoys" : "was a decoy"}.`, "gold");
+  } else {
+    const temper = (a: number) => (a >= 2 ? "hunted you half the time" : "mostly wandered");
+    rv.foeHq.forEach((h, w) =>
+      log(`The ${WARLORD[w]} throne was at ${cellName(h)}; that warlord ${temper(rv.aggression[w])}.`, "gold"),
+    );
+    const decoys = rv.foes.filter((f) => f.s === 0 && alive(f)).length;
+    if (decoys) log(`${decoys} of the surviving House armies were decoys.`, "gold");
+  }
   if (rv.proof) log("Outcome proven on-chain with a Zama KMS signature.", "good");
   await loadHall();
   if (rv.payout !== undefined)
@@ -528,6 +608,25 @@ if (import.meta.env.VITE_PRACTICE_ONLY === "1") {
   $("chainNote").textContent =
     "Practice runs the same rules in your browser. The encrypted version is played on Sepolia from the full app.";
 }
+const duelWhy = chainAvailable(ARENA_ADDRESS);
+const duelBtn = $<HTMLButtonElement>("playDuel");
+duelBtn.textContent = INVITE ? `Join duel #${INVITE}` : "Duel a rival (Sepolia)";
+duelBtn.disabled = duelWhy !== null;
+if (INVITE) {
+  duelBtn.classList.add("primary");
+  log(`You were invited to duel #${INVITE}. Hide your throne in the top half, then press Join.`, "gold");
+}
+if (import.meta.env.VITE_PRACTICE_ONLY === "1") duelBtn.hidden = true;
+duelBtn.onclick = () => {
+  const b = new DuelBackend(ARENA_ADDRESS!, INVITE);
+  begin(b, async () => {
+    await b.connect(busy);
+    return b.resume(busy);
+  }).then(() => {
+    if (state.backend === b && b.duel?.side === 0 && b.duel.status === 0)
+      log(`Duel #${b.duel.id} is open. Use "Copy invite link" and send it to your rival.`, "gold");
+  });
+};
 $("playChain").onclick = () => {
   const b = new SepoliaBackend(PIT_ADDRESS!);
   begin(b, async () => {

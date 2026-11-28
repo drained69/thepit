@@ -625,3 +625,10 @@ input:focus-visible,
   border: 1px dashed var(--foe);
   opacity: 0.55;
 }
+
+.busy-card span {
+  overflow-wrap: anywhere;
+}
+.duel-line {
+  margin: 0;
+}

@@ -1,6 +1,6 @@
 # Publishes the frontend to GitHub Pages.
 # One-time setup: Settings -> Pages -> Source: "GitHub Actions", and
-# Settings -> Secrets and variables -> Actions -> Variables: PIT_ADDRESS = your Sepolia ThePit address.
+# Settings -> Secrets and variables -> Actions -> Variables: PIT_ADDRESS = your Sepolia ThePit address, DUEL_ADDRESS = your ThePitDuel address.
 # Then run this workflow from the Actions tab.
 name: Deploy frontend to Pages
 
@@ -34,6 +34,7 @@ jobs:
         env:
           VITE_BASE: /${{ github.event.repository.name }}/
           VITE_PIT_ADDRESS: ${{ vars.PIT_ADDRESS }}
+          VITE_DUEL_ADDRESS: ${{ vars.DUEL_ADDRESS }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

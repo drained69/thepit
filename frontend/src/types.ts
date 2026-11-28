@@ -32,7 +32,7 @@ export type Snapshot = {
 /** Your Embers (ERC-7984) wallet, decrypted for you only. */
 export type Wallet = { balance: number; claimed: boolean };
 
-export type Outcome = "Victory" | "Defeat" | "Survived";
+export type Outcome = "Victory" | "Defeat" | "Survived" | "Draw";
 
 /** The House's secrets, only available once the game is over. */
 export type Reveal = {
