@@ -7,6 +7,8 @@ import {
   UNKNOWN,
   type Backend,
   type Cell,
+  type Difficulty,
+  type Hall,
   type Order,
   type Outcome,
   type Progress,
@@ -23,7 +25,9 @@ const SEPOLIA_CHAIN_ID = 11155111n;
 const ZERO = "0x0000000000000000000000000000000000000000000000000000000000000000";
 
 const PIT_ABI = [
-  "function startGame(bytes32 hqRow, bytes32 hqCol, bytes32 s0, bytes32 s1, bytes proof) returns (uint256)",
+  "function startGame(uint8 difficulty, bytes32 hqRow, bytes32 hqCol, bytes32 s0, bytes32 s1, bytes proof) returns (uint256)",
+  "function hallOfFame() view returns ((address player, uint64 gameId, uint8 turns, uint8 difficulty)[])",
+  "function statsOf(address) view returns (uint32 finished, uint32 victories, uint32 defeats, uint32 survived, uint8 bestVictoryTurns)",
   "function commitOrders(uint256 gameId, bytes32 order0, bytes32 order1, bytes proof)",
   "function resolve(uint256 gameId)",
   "function finish(uint256 gameId, bytes cleartexts, bytes proof)",
@@ -132,7 +136,27 @@ export class SepoliaBackend implements Backend {
     return this.snapshot(progress);
   }
 
-  async start(hq: Cell, s0: number, s1: number, progress: Progress): Promise<Snapshot> {
+  async hall(): Promise<Hall> {
+    const [records, st] = await Promise.all([this.pit.hallOfFame(), this.pit.statsOf(this.user)]);
+    return {
+      records: records.map((r: { player: string; gameId: bigint; turns: bigint; difficulty: bigint }) => ({
+        player: r.player,
+        gameId: Number(r.gameId),
+        turns: Number(r.turns),
+        difficulty: Number(r.difficulty) as Difficulty,
+      })),
+      mine: {
+        finished: Number(st.finished),
+        victories: Number(st.victories),
+        defeats: Number(st.defeats),
+        survived: Number(st.survived),
+        best: Number(st.bestVictoryTurns) || null,
+      },
+      me: this.user,
+    };
+  }
+
+  async start(hq: Cell, s0: number, s1: number, difficulty: Difficulty, progress: Progress): Promise<Snapshot> {
     progress("Encrypting your throne and strengths…");
     const enc = await this.fhe
       .createEncryptedInput(this.address, this.user)
@@ -143,6 +167,7 @@ export class SepoliaBackend implements Backend {
       .encrypt();
     progress("Descending into the pit (transaction)…");
     const tx = await this.pit.startGame(
+      difficulty,
       hexlify(enc.handles[0]),
       hexlify(enc.handles[1]),
       hexlify(enc.handles[2]),

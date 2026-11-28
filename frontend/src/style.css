@@ -540,3 +540,88 @@ input:focus-visible,
   background: var(--gold);
   color: #1d1503;
 }
+
+.pill-btn {
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+.pill-btn:hover {
+  color: var(--text);
+  border-color: var(--ember);
+}
+.help {
+  max-width: 520px;
+  width: calc(100% - 32px);
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px 22px;
+}
+.help::backdrop {
+  background: #000a;
+}
+.help h2 {
+  margin: 0 0 10px;
+  font-size: 18px;
+}
+.help ol {
+  padding-left: 20px;
+  margin: 0 0 12px;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.seg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 4px 0 10px;
+  font-size: 14px;
+}
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.seg button {
+  background: var(--panel-2);
+  color: var(--muted);
+  border: 0;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.seg button + button {
+  border-left: 1px solid var(--line);
+}
+.seg button[aria-checked="true"] {
+  background: var(--ember);
+  color: #1b0f07;
+  font-weight: 600;
+}
+.hall {
+  margin: 0;
+  padding-left: 22px;
+  font-size: 13px;
+  display: grid;
+  gap: 3px;
+}
+.hall li.me {
+  color: var(--ember-2);
+}
+.hall:empty::before {
+  content: "No victories yet. Be the first.";
+  color: var(--muted);
+  margin-left: -22px;
+}
+.unit.foe.ghost {
+  background: transparent;
+  color: var(--foe);
+  border: 1px dashed var(--foe);
+  opacity: 0.55;
+}

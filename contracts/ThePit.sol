@@ -81,16 +81,45 @@ contract ThePit is ZamaEthereumConfig {
         euint64 stake;
         euint8[4] intel;
         uint8[4] intelTurn;
+        uint8 difficulty;
     }
 
     mapping(uint256 gameId => Game game) private _games;
     mapping(address player => uint256 gameId) public latestGameOf;
     uint256 public gameCount;
 
-    event GameStarted(uint256 indexed gameId, address indexed player);
+    // ---------------------------------------------------------------------------------------------
+    // Hall of Fame (public, cleartext: only proven outcomes ever reach it)
+    // ---------------------------------------------------------------------------------------------
+
+    /// @notice 0 Easy, 1 Normal, 2 Hard: how often the warlords hunt your throne (0-1, 1-2, 2-3 in 4).
+    uint8 public constant MAX_DIFFICULTY = 2;
+    /// @notice Size of the fastest-victories board.
+    uint8 public constant HALL_SIZE = 10;
+
+    struct Stats {
+        uint32 finished;
+        uint32 victories;
+        uint32 defeats;
+        uint32 survived;
+        uint8 bestVictoryTurns; // 0 = no victory yet
+    }
+
+    struct Record {
+        address player;
+        uint64 gameId;
+        uint8 turns;
+        uint8 difficulty;
+    }
+
+    mapping(address player => Stats stats) public statsOf;
+    /// @dev Sorted: harder first, then fewer turns, then earlier game.
+    Record[] private _hall;
+
+    event GameStarted(uint256 indexed gameId, address indexed player, uint8 difficulty);
     event OrdersSealed(uint256 indexed gameId, uint8 turn);
     event TurnResolved(uint256 indexed gameId, uint8 turn);
-    event GameOver(uint256 indexed gameId, Outcome outcome, uint8 turn);
+    event GameOver(uint256 indexed gameId, address indexed player, Outcome outcome, uint8 turn, uint8 difficulty);
     event Staked(uint256 indexed gameId);
     event Scouted(uint256 indexed gameId, uint8 foe, uint8 turn);
     event PaidOut(uint256 indexed gameId, uint64 multiplier);
@@ -101,6 +130,7 @@ contract ThePit is ZamaEthereumConfig {
     error UnknownGame();
     error AlreadyStaked();
     error BadFoe();
+    error BadDifficulty();
 
     constructor(IERC7984 embers_) {
         embers = embers_;
@@ -116,20 +146,24 @@ contract ThePit is ZamaEthereumConfig {
     // ---------------------------------------------------------------------------------------------
 
     /// @notice Start a game.
+    /// @param difficulty 0 Easy, 1 Normal, 2 Hard (public; the warlords' exact temper stays encrypted)
     /// @param hqRow encrypted throne row, clamped to rows 3..5 (your half)
     /// @param hqCol encrypted throne column, clamped to 0..5
     /// @param s0 encrypted strength of army 0
     /// @param s1 encrypted strength of army 1. If s0 + s1 > STRENGTH_BUDGET both become 6.
     function startGame(
+        uint8 difficulty,
         externalEuint8 hqRow,
         externalEuint8 hqCol,
         externalEuint8 s0,
         externalEuint8 s1,
         bytes calldata proof
     ) external returns (uint256 gameId) {
+        if (difficulty > MAX_DIFFICULTY) revert BadDifficulty();
         gameId = ++gameCount;
         Game storage g = _games[gameId];
         g.player = msg.sender;
+        g.difficulty = difficulty;
         latestGameOf[msg.sender] = gameId;
 
         // Your throne, kept in your half of the pit.
@@ -139,7 +173,7 @@ contract ThePit is ZamaEthereumConfig {
         _setupHouse(g);
 
         _grantAll(g);
-        emit GameStarted(gameId, msg.sender);
+        emit GameStarted(gameId, msg.sender, difficulty);
     }
 
     /// @dev Your strengths, within budget. A 0 is a decoy that looks exactly like a real army.
@@ -159,7 +193,8 @@ contract ThePit is ZamaEthereumConfig {
         for (uint8 w = 0; w < 2; ++w) {
             g.foeHqR[w] = FHE.randEuint8(2); // rows 0..1
             g.foeHqC[w] = FHE.add(FHE.randEuint8(2), w == 0 ? 0 : 4); // cols 0..1 or 4..5
-            g.aggression[w] = FHE.add(FHE.randEuint8(2), 1); // chases 1/4 or 2/4 of the time
+            // Chases your throne aggression/4 of the time: Easy 0-1, Normal 1-2, Hard 2-3.
+            g.aggression[w] = FHE.add(FHE.randEuint8(2), g.difficulty);
             // Distinct "false" handles per flag (a trivial asEbool(false) would be one shared handle,
             // and the three status flags must be separate handles for the public decryption proof).
             g.down[w] = FHE.eq(g.foeHqR[w], DEAD);
@@ -311,8 +346,52 @@ contract ThePit is ZamaEthereumConfig {
         g.phase = Phase.Over;
 
         _payout(g, gameId, outcome);
+        _record(g, gameId, outcome);
         _liftFog(g);
-        emit GameOver(gameId, outcome, g.turn);
+        emit GameOver(gameId, g.player, outcome, g.turn, g.difficulty);
+    }
+
+    /// @dev Stats for every proven outcome; victories may enter the fastest-victories board.
+    function _record(Game storage g, uint256 gameId, Outcome outcome) private {
+        Stats storage st = statsOf[g.player];
+        st.finished += 1;
+        if (outcome == Outcome.Defeat) {
+            st.defeats += 1;
+            return;
+        }
+        if (outcome == Outcome.Survived) {
+            st.survived += 1;
+            return;
+        }
+        st.victories += 1;
+        if (st.bestVictoryTurns == 0 || g.turn < st.bestVictoryTurns) st.bestVictoryTurns = g.turn;
+
+        Record memory rec = Record(g.player, uint64(gameId), g.turn, g.difficulty);
+        uint256 n = _hall.length;
+        if (n == HALL_SIZE && !_better(rec, _hall[n - 1])) return;
+        if (n < HALL_SIZE) {
+            _hall.push(rec);
+            n += 1;
+        } else {
+            _hall[n - 1] = rec;
+        }
+        // Bubble the new record up into place.
+        for (uint256 i = n - 1; i > 0 && _better(_hall[i], _hall[i - 1]); --i) {
+            Record memory tmp = _hall[i - 1];
+            _hall[i - 1] = _hall[i];
+            _hall[i] = tmp;
+        }
+    }
+
+    function _better(Record memory a, Record memory b) private pure returns (bool) {
+        if (a.difficulty != b.difficulty) return a.difficulty > b.difficulty;
+        if (a.turns != b.turns) return a.turns < b.turns;
+        return a.gameId < b.gameId;
+    }
+
+    /// @notice The fastest victories, hardest first.
+    function hallOfFame() external view returns (Record[] memory) {
+        return _hall;
     }
 
     /// @dev Victory pays VICTORY_MULTIPLIER x stake, Survived refunds, Defeat keeps it. Amounts stay
@@ -360,6 +439,10 @@ contract ThePit is ZamaEthereumConfig {
     function gameInfo(uint256 gameId) external view returns (address player, uint8 turn, Phase phase, Outcome outcome) {
         Game storage g = _games[gameId];
         return (g.player, g.turn, g.phase, g.outcome);
+    }
+
+    function difficultyOf(uint256 gameId) external view returns (uint8) {
+        return _games[gameId].difficulty;
     }
 
     /// @notice Your two armies as [r0, c0, s0, r1, c1, s1] plus throne [hqR, hqC]. Decryptable by the player.

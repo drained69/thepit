@@ -42,7 +42,7 @@ describe("ThePitSepolia", function () {
     const enc = await fhevm.createEncryptedInput(address, player.address).add8(5).add8(2).add8(8).add8(4).encrypt();
     progress("startGame…");
     let rc = await (
-      await pit.startGame(enc.handles[0], enc.handles[1], enc.handles[2], enc.handles[3], enc.inputProof)
+      await pit.startGame(1, enc.handles[0], enc.handles[1], enc.handles[2], enc.handles[3], enc.inputProof)
     ).wait();
     progress(`  gas ${rc!.gasUsed}`);
     const id = await pit.latestGameOf(player.address);

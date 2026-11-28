@@ -2,12 +2,15 @@ import { chainAvailable, SepoliaBackend } from "./chain";
 import { PracticeBackend } from "./practice";
 import {
   BUDGET,
+  DIFFICULTY,
   MAX_STAKE,
   MAX_TURNS,
   SCOUT_PRICE,
   SIZE,
   type Backend,
   type Cell,
+  type Difficulty,
+  type Hall,
   type Order,
   type Reveal,
   type Snapshot,
@@ -39,7 +42,15 @@ const state = {
   selected: 0,
   reveal: null as Reveal | null,
   wallet: null as Wallet | null,
+  difficulty: 1 as Difficulty,
+  /** Where each foe was last seen, for the fading "last seen" marks. */
+  ghosts: [null, null, null, null] as Ghost[],
+  hall: null as Hall | null,
 };
+
+type Ghost = (Cell & { turn: number }) | null;
+/** How many turns a "last seen" mark lingers. */
+const GHOST_TURNS = 3;
 
 const isChain = () => state.backend instanceof SepoliaBackend;
 
@@ -115,6 +126,14 @@ function renderBoard() {
             if (here(f)) stack.append(unit(`${f.s}`, "foe revealed", `${WARLORD[i >> 1]} army, strength ${f.s}`));
           });
         } else {
+          state.ghosts.forEach((g, i) => {
+            if (!g || !here(g) || alive(s.view[i])) return;
+            const age = s.turn - g.turn;
+            if (age < 1 || age > GHOST_TURNS) return;
+            stack.append(
+              unit("?", "foe ghost", `Last seen here ${age} turn${age > 1 ? "s" : ""} ago (${WARLORD[i >> 1]} army).`),
+            );
+          });
           s.view.forEach((v, i) => {
             if (!alive(v) || !here(v)) return;
             const intel = s.intel[i];
@@ -213,6 +232,40 @@ function renderScout() {
   });
 }
 
+function renderHall() {
+  const h = state.hall;
+  const list = $("hall");
+  list.innerHTML = "";
+  $("hallScope").textContent = state.backend instanceof SepoliaBackend ? "on-chain" : "this browser";
+  if (!h) {
+    $("myStats").textContent = "Fastest victories, hardest first.";
+    return;
+  }
+  h.records.forEach((r) => {
+    const li = document.createElement("li");
+    const me = r.player.toLowerCase() === h.me.toLowerCase();
+    if (me) li.className = "me";
+    const addr = r.player.startsWith("0x");
+    const who = addr ? `${r.player.slice(0, 6)}…${r.player.slice(-4)}${me ? " (you)" : ""}` : r.player;
+    li.textContent = `${DIFFICULTY[r.difficulty]} · ${r.turns} turns · ${who}`;
+    list.append(li);
+  });
+  const m = h.mine;
+  $("myStats").textContent = m.finished
+    ? `You: ${m.victories} won · ${m.defeats} lost · ${m.survived} survived${m.best ? ` · best ${m.best} turns` : ""}`
+    : "Fastest victories, hardest first.";
+}
+
+async function loadHall() {
+  if (!state.backend) return;
+  try {
+    state.hall = await state.backend.hall(busy);
+  } catch (e) {
+    console.error(e);
+  }
+  busy(null);
+}
+
 function renderWallet() {
   const w = state.wallet;
   const s = state.snap;
@@ -255,6 +308,11 @@ function render() {
     renderScout();
   }
   renderWallet();
+  renderHall();
+  document.querySelectorAll<HTMLButtonElement>("#diffSeg button").forEach((b) => {
+    b.setAttribute("aria-checked", String(Number(b.dataset.d) === state.difficulty));
+    b.disabled = state.phase !== "setup";
+  });
   renderBoard();
 }
 
@@ -321,6 +379,8 @@ async function run<T>(fn: () => Promise<T>): Promise<T | undefined> {
 }
 
 async function begin(backend: Backend, connect?: () => Promise<Snapshot | null>) {
+  if (state.phase !== "setup" || state.backend) return; // already starting or playing
+  (document.activeElement as HTMLElement | null)?.blur();
   state.backend = backend;
   render();
   const snap = await run(async () => {
@@ -329,7 +389,7 @@ async function begin(backend: Backend, connect?: () => Promise<Snapshot | null>)
       log(`Resumed your game at turn ${resumed.turn}.`, "gold");
       return resumed;
     }
-    const fresh = await backend.start(state.hq, state.split, BUDGET - state.split, busy);
+    const fresh = await backend.start(state.hq, state.split, BUDGET - state.split, state.difficulty, busy);
     log(`You descend. Throne hidden at ${cellName(fresh.hq)}; armies of ${fresh.mine[0].s} and ${fresh.mine[1].s}.`);
     const amount = Math.max(0, Math.min(MAX_STAKE, Math.floor(Number($<HTMLInputElement>("stakeInput").value) || 0)));
     if (amount === 0) return fresh;
@@ -358,19 +418,35 @@ async function begin(backend: Backend, connect?: () => Promise<Snapshot | null>)
   state.orders = [0, 0];
   state.selected = 0;
   state.phase = "playing";
+  state.ghosts = [null, null, null, null];
   await refreshWallet();
+  await loadHall();
   if (isOver(snap)) enterOver();
   render();
 }
 
+let sealing = false;
+
 async function seal() {
-  if (state.phase !== "playing" || !state.backend || !state.snap) return;
+  if (sealing || state.phase !== "playing" || !state.backend || !state.snap) return;
+  sealing = true;
+  try {
+    await sealOnce();
+  } finally {
+    sealing = false;
+  }
+}
+
+async function sealOnce() {
   const orders = [...state.orders] as Order[];
-  const prev = state.snap;
+  const prev = state.snap!;
   const next = await run(() => state.backend!.play(orders[0], orders[1], busy));
   if (!next) return;
   state.snap = next;
   state.orders = [0, 0];
+  next.view.forEach((v, i) => {
+    if (alive(v)) state.ghosts[i] = { ...v, turn: next.turn };
+  });
   chronicle(prev, next, orders);
   if (isOver(next)) enterOver();
   render();
@@ -410,6 +486,7 @@ async function finish() {
   const decoys = rv.foes.filter((f) => f.s === 0 && alive(f)).length;
   if (decoys) log(`${decoys} of the surviving House armies were decoys.`, "gold");
   if (rv.proof) log("Outcome proven on-chain with a Zama KMS signature.", "good");
+  await loadHall();
   if (rv.payout !== undefined)
     log(`Stake settled: ${rv.payout} embers paid back to you.`, rv.payout > 0 ? "good" : "bad");
   await refreshWallet();
@@ -425,6 +502,22 @@ $<HTMLInputElement>("splitRange").oninput = (e) => {
   render();
 };
 $("playPractice").onclick = () => begin(new PracticeBackend());
+document.querySelectorAll<HTMLButtonElement>("#diffSeg button").forEach((b) => {
+  b.onclick = () => {
+    state.difficulty = Number(b.dataset.d) as Difficulty;
+    render();
+  };
+});
+const help = $<HTMLDialogElement>("help");
+$("helpBtn").onclick = () => help.showModal();
+try {
+  if (!localStorage.getItem("thepit.seenHelp")) {
+    help.showModal();
+    localStorage.setItem("thepit.seenHelp", "1");
+  }
+} catch {
+  /* storage unavailable: skip the first-visit dialog */
+}
 const why = chainAvailable(PIT_ADDRESS);
 $<HTMLButtonElement>("playChain").disabled = why !== null;
 $("chainNote").textContent = why ?? `Contract ${PIT_ADDRESS!.slice(0, 6)}…${PIT_ADDRESS!.slice(-4)} on Sepolia.`;
@@ -441,6 +534,8 @@ $("watchBtn").onclick = async () => {
     log(why ?? "Enter a valid 0x… address to watch.", "bad");
     return;
   }
+  if (state.backend) return;
+  (document.activeElement as HTMLElement | null)?.blur();
   const b = new SepoliaBackend(PIT_ADDRESS!, who);
   state.backend = b;
   const snap = await run(async () => {
@@ -495,6 +590,7 @@ $("again").onclick = () => {
     snap: null,
     reveal: null,
     wallet: null,
+    ghosts: [null, null, null, null],
     orders: [0, 0],
     selected: 0,
   });
@@ -509,8 +605,19 @@ window.addEventListener("keydown", (e) => {
   else if (e.key in KEY_ORDER) {
     e.preventDefault();
     if (alive(state.snap!.mine[state.selected])) setOrder(state.selected, KEY_ORDER[e.key]);
-  } else if (e.key === "Enter") seal();
+  } else if (e.key === "Enter") {
+    // Never let Enter also "click" a focused button (e.g. the hidden Play button: that restarted the game).
+    e.preventDefault();
+    seal();
+  }
 });
 
 render();
 log("Two warlords hide their thrones in the top corners. Find them, take them, keep yours.");
+// Show this browser's practice Hall of Fame before any game starts.
+void new PracticeBackend().hall().then((h) => {
+  if (!state.backend) {
+    state.hall = h;
+    render();
+  }
+});

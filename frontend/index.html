@@ -24,8 +24,38 @@
       <div class="meta">
         <span id="mode" class="pill">not started</span>
         <span id="turn" class="pill">turn –</span>
+        <button id="helpBtn" class="pill pill-btn" type="button">How to play</button>
       </div>
     </header>
+
+    <dialog id="help" class="help" aria-labelledby="helpTitle">
+      <h2 id="helpTitle">How to play ThePit</h2>
+      <ol>
+        <li>
+          <b>Hide your throne</b> in the bottom half and split 12 strength between armies A and B. A 0-strength army is
+          a <b>decoy</b>.
+        </li>
+        <li>
+          Each turn, give each army one move (or hold) and <b>seal your orders</b>. The two warlords move at the same
+          time.
+        </li>
+        <li>Armies on the same cell <b>fight</b>: the stronger survives with the difference, ties kill both.</li>
+        <li>You only see enemies <b>next to your armies</b>. Faded marks show where you last saw one.</li>
+        <li>
+          <b>Win</b> by standing a real army on both warlord thrones (somewhere in the dashed corners). <b>Lose</b> if a
+          real enemy reaches your throne or both your armies fall.
+        </li>
+        <li>
+          Optional: <b>stake</b> embers (Victory pays 3×) and <b>scout</b> a visible enemy for 5 embers to learn its
+          true strength.
+        </li>
+      </ol>
+      <p class="muted small">
+        On Sepolia, every position, strength, stake and warlord decision is encrypted with Zama FHEVM. Not even the
+        developer can see the map.
+      </p>
+      <form method="dialog"><button class="btn primary wide">Descend</button></form>
+    </dialog>
 
     <main class="layout">
       <section class="board-wrap">
@@ -45,6 +75,14 @@
             <input id="splitRange" type="range" min="0" max="12" value="6" />
             <span>Army B <b id="sB">6</b></span>
           </label>
+          <div class="seg-row">
+            <span>Difficulty</span>
+            <div class="seg" id="diffSeg" role="radiogroup" aria-label="Difficulty">
+              <button type="button" data-d="0" role="radio">Easy</button>
+              <button type="button" data-d="1" role="radio">Normal</button>
+              <button type="button" data-d="2" role="radio">Hard</button>
+            </div>
+          </div>
           <label class="stake-row">
             <span>Stake</span>
             <input id="stakeInput" type="number" min="0" max="50" step="1" value="0" inputmode="numeric" />
@@ -104,6 +142,12 @@
               <button id="friendBtn" class="btn">Allow</button>
             </div>
           </details>
+        </section>
+
+        <section class="panel">
+          <h2>Hall of Fame <span class="muted small" id="hallScope"></span></h2>
+          <ol id="hall" class="hall"></ol>
+          <p id="myStats" class="muted small"></p>
         </section>
 
         <section class="panel">

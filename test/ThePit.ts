@@ -139,7 +139,7 @@ describe("ThePit", function () {
     }
   });
 
-  async function start(hqR: number, hqC: number, s0: number, s1: number, who = player) {
+  async function start(hqR: number, hqC: number, s0: number, s1: number, who = player, difficulty = 1) {
     const enc = await fhevm
       .createEncryptedInput(pitAddress, who.address)
       .add8(hqR)
@@ -149,7 +149,7 @@ describe("ThePit", function () {
       .encrypt();
     const tx = await pit
       .connect(who)
-      .startGame(enc.handles[0], enc.handles[1], enc.handles[2], enc.handles[3], enc.inputProof);
+      .startGame(difficulty, enc.handles[0], enc.handles[1], enc.handles[2], enc.handles[3], enc.inputProof);
     recordHCU("startGame", await tx.wait());
     return Number(await pit.latestGameOf(who.address));
   }
@@ -560,6 +560,69 @@ describe("ThePit", function () {
     const res = await watch(mh[2]);
     expect(Number(Object.values(res)[0])).to.eq(7); // army A strength, as the player sees it
     await expect(watch(rh[12])).to.be.rejected; // the House stays sealed for spectators too
+  });
+
+  // -----------------------------------------------------------------------------------------------
+  // Difficulty and Hall of Fame
+  // -----------------------------------------------------------------------------------------------
+
+  it("difficulty sets the warlords' temper: Easy 0-1, Normal 1-2, Hard 2-3; out of range reverts", async function () {
+    for (const d of [0, 1, 2]) {
+      for (let i = 0; i < 3; i++) {
+        const id = await start(5, 2, 6, 6, player, d);
+        expect(await pit.difficultyOf(id)).to.eq(BigInt(d));
+        (await godView(id)).aggression.forEach((a) => expect(a).to.be.within(d, d + 1));
+      }
+    }
+    const enc = await fhevm.createEncryptedInput(pitAddress, player.address).add8(5).add8(2).add8(6).add8(6).encrypt();
+    await expect(
+      pit.connect(player).startGame(3, enc.handles[0], enc.handles[1], enc.handles[2], enc.handles[3], enc.inputProof),
+    ).to.be.revertedWithCustomError(pit, "BadDifficulty");
+  });
+
+  /** The cheating general: reads the hidden map (mock only) and marches army 0 at each throne. */
+  async function playOut(id: number) {
+    for (let turn = 0; turn < MAX_TURNS; turn++) {
+      const g = await godView(id);
+      if (g.lost || (g.down[0] && g.down[1])) break;
+      const t = g.down[0] ? g.foeHq[1] : g.foeHq[0];
+      const a = g.mine[0];
+      const o = a.r === DEAD ? 0 : a.r > t.r ? 1 : a.r < t.r ? 2 : a.c > t.c ? 3 : a.c < t.c ? 4 : 0;
+      await orders(id, o, 0);
+      await resolve(id);
+    }
+    await (await finishWithProof(id)).wait();
+    return pit.gameInfo(id);
+  }
+
+  it("Hall of Fame: stats for every proven outcome, victories ranked hardest first then fastest", async function () {
+    this.timeout(0);
+    const wins: { turns: number; difficulty: number }[] = [];
+    let finished = 0;
+    let defeats = 0;
+    for (let game = 0; game < 8 && wins.length < 3; game++) {
+      const d = game % 3;
+      const id = await start(5, 2, 12, 0, player, d);
+      const info = await playOut(id);
+      finished++;
+      if (info.outcome === 1n) wins.push({ turns: Number(info.turn), difficulty: d });
+      if (info.outcome === 2n) defeats++;
+    }
+    const st = await pit.statsOf(player.address);
+    expect(st.finished).to.eq(BigInt(finished));
+    expect(st.victories).to.eq(BigInt(wins.length));
+    expect(st.defeats).to.eq(BigInt(defeats));
+    if (wins.length) expect(st.bestVictoryTurns).to.eq(BigInt(Math.min(...wins.map((w) => w.turns))));
+
+    const hall = await pit.hallOfFame();
+    expect(hall.length).to.eq(wins.length);
+    for (let i = 1; i < hall.length; i++) {
+      const [a, b] = [hall[i - 1], hall[i]];
+      const ordered = a.difficulty > b.difficulty || (a.difficulty === b.difficulty && a.turns <= b.turns);
+      expect(ordered, `hall order at ${i}`).to.eq(true);
+    }
+    hall.forEach((r) => expect(r.player).to.eq(player.address));
+    console.log(`      (${finished} games, ${wins.length} victories on the board)`);
   });
 
   async function finishWithProof(id: number) {

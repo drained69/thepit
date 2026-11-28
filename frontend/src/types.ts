@@ -6,6 +6,8 @@ export const MAX_STAKE = 50;
 export const SCOUT_PRICE = 5;
 export const VICTORY_MULTIPLIER = 3;
 export const UNKNOWN = 255;
+export const DIFFICULTY = ["Easy", "Normal", "Hard"] as const;
+export type Difficulty = 0 | 1 | 2;
 
 /** 0 hold, 1 north, 2 south, 3 west, 4 east (same encoding as the contract). */
 export type Order = 0 | 1 | 2 | 3 | 4;
@@ -45,9 +47,15 @@ export type Reveal = {
 
 export type Progress = (msg: string) => void;
 
+/** A fastest-victory record (on-chain in Sepolia mode, this browser in practice mode). */
+export type HallRecord = { player: string; turns: number; difficulty: Difficulty; gameId: number };
+export type Stats = { finished: number; victories: number; defeats: number; survived: number; best: number | null };
+export type Hall = { records: HallRecord[]; mine: Stats; me: string };
+
 export interface Backend {
   readonly label: string;
-  start(hq: Cell, s0: number, s1: number, progress: Progress): Promise<Snapshot>;
+  start(hq: Cell, s0: number, s1: number, difficulty: Difficulty, progress: Progress): Promise<Snapshot>;
+  hall(progress: Progress): Promise<Hall>;
   play(o0: Order, o1: Order, progress: Progress): Promise<Snapshot>;
   finish(progress: Progress): Promise<Reveal>;
   wallet(progress: Progress): Promise<Wallet>;

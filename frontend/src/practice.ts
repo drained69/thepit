@@ -10,6 +10,9 @@ import {
   type Army,
   type Backend,
   type Cell,
+  type Difficulty,
+  type Hall,
+  type HallRecord,
   type Order,
   type Reveal,
   type Snapshot,
@@ -51,7 +54,10 @@ export class PracticeBackend implements Backend {
   private staked: number | null = null;
   private intel: ({ s: number; turn: number } | null)[] = [null, null, null, null];
 
-  async start(hq: Cell, s0: number, s1: number): Promise<Snapshot> {
+  private difficulty: Difficulty = 1;
+
+  async start(hq: Cell, s0: number, s1: number, difficulty: Difficulty = 1): Promise<Snapshot> {
+    this.difficulty = difficulty;
     const r = Math.max(Math.min(hq.r, SIZE - 1), 3);
     const c = Math.min(hq.c, SIZE - 1);
     let a = Math.min(s0, BUDGET);
@@ -66,7 +72,7 @@ export class PracticeBackend implements Backend {
       { r: R(2), c: R(2) },
       { r: R(2), c: 4 + R(2) },
     ];
-    this.aggression = [1 + R(2), 1 + R(2)];
+    this.aggression = [difficulty + R(2), difficulty + R(2)];
     this.foes = [0, 1, 2, 3].map((i) => ({ r: R(2), c: R(4) + (i < 2 ? 0 : 2), s: R(8) }));
     this.view = this.foes.map(() => ({ r: DEAD, c: DEAD }));
     this.turn = 0;
@@ -126,6 +132,10 @@ export class PracticeBackend implements Backend {
     return this.snapshot();
   }
 
+  async hall(): Promise<Hall> {
+    return loadLocal();
+  }
+
   async wallet(): Promise<Wallet> {
     return { balance: this.balance, claimed: true };
   }
@@ -155,6 +165,7 @@ export class PracticeBackend implements Backend {
     const outcome = isOver(this.snapshot());
     if (!outcome) throw new Error("The game is not over yet");
     const payout = payoutFor(outcome, this.staked);
+    recordLocal(outcome, this.turn, this.difficulty);
     this.balance += payout;
     return {
       payout: this.staked === null ? undefined : payout,
@@ -176,5 +187,43 @@ export class PracticeBackend implements Backend {
       stake: this.staked,
       intel: this.intel.map((i) => (i ? { ...i } : null)),
     };
+  }
+}
+
+// Practice Hall of Fame: kept in this browser only (localStorage), never shared.
+const KEY = "thepit.practice.hall.v1";
+const ME = "you (practice)";
+
+function loadLocal(): Hall {
+  const empty: Hall = {
+    records: [],
+    mine: { finished: 0, victories: 0, defeats: 0, survived: 0, best: null },
+    me: ME,
+  };
+  try {
+    const raw = localStorage.getItem(KEY);
+    return raw ? { ...empty, ...(JSON.parse(raw) as Hall) } : empty;
+  } catch {
+    return empty;
+  }
+}
+
+function recordLocal(outcome: string, turns: number, difficulty: Difficulty) {
+  const h = loadLocal();
+  h.mine.finished += 1;
+  if (outcome === "Defeat") h.mine.defeats += 1;
+  else if (outcome === "Survived") h.mine.survived += 1;
+  else {
+    h.mine.victories += 1;
+    h.mine.best = h.mine.best === null ? turns : Math.min(h.mine.best, turns);
+    const rec: HallRecord = { player: ME, turns, difficulty, gameId: Date.now() };
+    h.records = [...h.records, rec]
+      .sort((a, b) => b.difficulty - a.difficulty || a.turns - b.turns || a.gameId - b.gameId)
+      .slice(0, 10);
+  }
+  try {
+    localStorage.setItem(KEY, JSON.stringify(h));
+  } catch {
+    /* storage unavailable: the board just will not persist */
   }
 }

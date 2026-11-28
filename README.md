@@ -27,6 +27,17 @@ thrones to win.
 When the game ends the fog lifts. Every hidden value becomes publicly decryptable and the UI shows where the House
 really was.
 
+## Modes and progression
+
+- **Difficulty** (public, chosen at start): Easy, Normal or Hard sets how often the warlords hunt your throne (0–1, 1–2
+  or 2–3 times in 4). Each warlord's exact temper is still drawn with encrypted randomness and stays hidden.
+- **Hall of Fame** (on-chain): every proven outcome updates `statsOf(player)`, and victories enter a top-10
+  `hallOfFame()` ranked hardest first, then fewest turns. Only outcomes verified by KMS signatures in `finish` reach it.
+  In practice mode the board is kept in your browser.
+- **Memory of shadows:** the UI keeps a fading "?" where you last saw each enemy, for 3 turns. It is client-side only;
+  the chain never tells you where they went.
+- **How to play:** a short rules dialog opens on your first visit and stays available from the header.
+
 ## How a turn works
 
 Each turn is two transactions, so each stays under the 20M HCU per-transaction limit.
@@ -114,7 +125,7 @@ tests and the frontend build on every push.
 
 ```bash
 npm install
-npm test                                                  # mock FHEVM: 16 tests, about 1 minute
+npm test                                                  # mock FHEVM: 18 tests, about 2 minutes
 npx hardhat test test/ThePitSepolia.ts --network sepolia  # one real encrypted turn on Sepolia
 npm run balance                                           # 20k simulated games per strategy
 ```
@@ -132,10 +143,20 @@ The mock suite contains:
 - **Embers tests.** Faucet, private balances, stake clamping, the silent zero-transfer when underfunded, payouts for
   each outcome, scouting a visible foe versus an unseen one, and the operator requirement.
 - **A spectator test.** Delegated decryption works only after delegation and never reaches the House.
+- **Difficulty and Hall of Fame tests.** Each level's temper range, out-of-range rejection, per-player stats for every
+  proven outcome, and the ranking order.
+- **A gas check.** Every transaction must stay under the 16,777,216 per-transaction gas cap (EIP-7825).
 
-The balance simulator (`scripts/balance.mjs`) mirrors the contract. With the shipped settings, turtling at home never
-wins, and a blind scripted raider wins about 40–65% of games in about 9–12 turns. A player using vision should do
-better.
+The balance simulator (`scripts/balance.mjs`, with `AGG_BASE=0|1|2` for the difficulty) mirrors the contract. Over
+20,000 games per row, a blind scripted raider (no vision, no scouting) does this:
+
+| Difficulty | Raid 12 + decoy | Raid 8 + guard 4 | Raid 6 + guard 6 | Turtle at home |
+| ---------- | --------------- | ---------------- | ---------------- | -------------- |
+| Easy       | 70% win         | 75% win          | 68% win          | never wins     |
+| Normal     | 42% win         | 61% win          | 65% win          | never wins     |
+| Hard       | 17% win         | 37% win          | 46% win          | never wins     |
+
+A player who uses vision, ghosts and scouting should do better.
 
 ## Repository
 
