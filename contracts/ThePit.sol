@@ -65,8 +65,8 @@ contract ThePit is ZamaEthereumConfig {
         euint8[4] viewC;
     }
 
-    mapping(uint256 => Game) private _games;
-    mapping(address => uint256) public latestGameOf;
+    mapping(uint256 gameId => Game game) private _games;
+    mapping(address player => uint256 gameId) public latestGameOf;
     uint256 public gameCount;
 
     event GameStarted(uint256 indexed gameId, address indexed player);
@@ -129,7 +129,7 @@ contract ThePit is ZamaEthereumConfig {
     ///      strengths (0 = a warlord decoy) and a random temper. Nobody can read any of it.
     ///      Tuned with scripts/balance.mjs: a blind scripted raider wins ~40-65%, turtling never wins.
     function _setupHouse(Game storage g) private {
-        for (uint8 w = 0; w < 2; w++) {
+        for (uint8 w = 0; w < 2; ++w) {
             g.foeHqR[w] = FHE.randEuint8(2); // rows 0..1
             g.foeHqC[w] = FHE.add(FHE.randEuint8(2), w == 0 ? 0 : 4); // cols 0..1 or 4..5
             g.aggression[w] = FHE.add(FHE.randEuint8(2), 1); // chases 1/4 or 2/4 of the time
@@ -142,7 +142,7 @@ contract ThePit is ZamaEthereumConfig {
         g.lost = FHE.eq(g.hqR, DEAD);
 
         euint8 unseen = FHE.asEuint8(DEAD);
-        for (uint8 i = 0; i < FOES; i++) {
+        for (uint8 i = 0; i < FOES; ++i) {
             g.viewR[i] = unseen;
             g.viewC[i] = unseen;
         }
@@ -171,7 +171,7 @@ contract ThePit is ZamaEthereumConfig {
         _moveMine(g.mine[0], FHE.fromExternal(order0, proof));
         _moveMine(g.mine[1], FHE.fromExternal(order1, proof));
 
-        for (uint8 i = 0; i < FOES; i++) {
+        for (uint8 i = 0; i < FOES; ++i) {
             _moveFoe(g, i);
         }
 
@@ -193,8 +193,8 @@ contract ThePit is ZamaEthereumConfig {
         euint8 zero = FHE.asEuint8(0);
 
         // 1. Battles: wherever one of your armies shares a cell with a foe.
-        for (uint8 m = 0; m < ARMIES; m++) {
-            for (uint8 f = 0; f < FOES; f++) {
+        for (uint8 m = 0; m < ARMIES; ++m) {
+            for (uint8 f = 0; f < FOES; ++f) {
                 _battle(g.mine[m], g.foes[f], dead, zero);
             }
         }
@@ -239,35 +239,36 @@ contract ThePit is ZamaEthereumConfig {
         g.outcome = outcome;
         g.phase = Phase.Over;
 
-        // The fog lifts: everything becomes publicly decryptable.
-        for (uint8 i = 0; i < FOES; i++) {
+        _liftFog(g);
+        emit GameOver(gameId, outcome, g.turn);
+    }
+
+    /// @dev The fog lifts: every hidden value of this game becomes publicly decryptable.
+    function _liftFog(Game storage g) private {
+        for (uint8 i = 0; i < FOES; ++i) {
             FHE.makePubliclyDecryptable(g.foes[i].r);
             FHE.makePubliclyDecryptable(g.foes[i].c);
             FHE.makePubliclyDecryptable(g.foes[i].s);
         }
-        for (uint8 w = 0; w < 2; w++) {
+        for (uint8 w = 0; w < 2; ++w) {
             FHE.makePubliclyDecryptable(g.foeHqR[w]);
             FHE.makePubliclyDecryptable(g.foeHqC[w]);
             FHE.makePubliclyDecryptable(g.aggression[w]);
         }
-        for (uint8 m = 0; m < ARMIES; m++) {
+        for (uint8 m = 0; m < ARMIES; ++m) {
             FHE.makePubliclyDecryptable(g.mine[m].r);
             FHE.makePubliclyDecryptable(g.mine[m].c);
             FHE.makePubliclyDecryptable(g.mine[m].s);
         }
         FHE.makePubliclyDecryptable(g.hqR);
         FHE.makePubliclyDecryptable(g.hqC);
-
-        emit GameOver(gameId, outcome, g.turn);
     }
 
     // ---------------------------------------------------------------------------------------------
     // Views (handles only; decrypt them with the relayer SDK)
     // ---------------------------------------------------------------------------------------------
 
-    function gameInfo(
-        uint256 gameId
-    ) external view returns (address player, uint8 turn, Phase phase, Outcome outcome) {
+    function gameInfo(uint256 gameId) external view returns (address player, uint8 turn, Phase phase, Outcome outcome) {
         Game storage g = _games[gameId];
         return (g.player, g.turn, g.phase, g.outcome);
     }
@@ -275,7 +276,7 @@ contract ThePit is ZamaEthereumConfig {
     /// @notice Your two armies as [r0, c0, s0, r1, c1, s1] plus throne [hqR, hqC]. Decryptable by the player.
     function myHandles(uint256 gameId) external view returns (bytes32[8] memory h) {
         Game storage g = _games[gameId];
-        for (uint8 m = 0; m < ARMIES; m++) {
+        for (uint8 m = 0; m < ARMIES; ++m) {
             h[m * 3] = FHE.toBytes32(g.mine[m].r);
             h[m * 3 + 1] = FHE.toBytes32(g.mine[m].c);
             h[m * 3 + 2] = FHE.toBytes32(g.mine[m].s);
@@ -287,7 +288,7 @@ contract ThePit is ZamaEthereumConfig {
     /// @notice What you can see of the four foes as [r0, c0, r1, c1, ...]. DEAD (31) means unseen.
     function viewHandles(uint256 gameId) external view returns (bytes32[8] memory h) {
         Game storage g = _games[gameId];
-        for (uint8 i = 0; i < FOES; i++) {
+        for (uint8 i = 0; i < FOES; ++i) {
             h[i * 2] = FHE.toBytes32(g.viewR[i]);
             h[i * 2 + 1] = FHE.toBytes32(g.viewC[i]);
         }
@@ -305,12 +306,12 @@ contract ThePit is ZamaEthereumConfig {
     ///         Only decryptable after `finish`.
     function revealHandles(uint256 gameId) external view returns (bytes32[18] memory h) {
         Game storage g = _games[gameId];
-        for (uint8 i = 0; i < FOES; i++) {
+        for (uint8 i = 0; i < FOES; ++i) {
             h[i * 3] = FHE.toBytes32(g.foes[i].r);
             h[i * 3 + 1] = FHE.toBytes32(g.foes[i].c);
             h[i * 3 + 2] = FHE.toBytes32(g.foes[i].s);
         }
-        for (uint8 w = 0; w < 2; w++) {
+        for (uint8 w = 0; w < 2; ++w) {
             h[12 + w * 2] = FHE.toBytes32(g.foeHqR[w]);
             h[13 + w * 2] = FHE.toBytes32(g.foeHqC[w]);
             h[16 + w] = FHE.toBytes32(g.aggression[w]);
@@ -341,7 +342,7 @@ contract ThePit is ZamaEthereumConfig {
         ebool[4] memory toward = _chaseStep(a, g.hqR, g.hqC);
         ebool[4] memory wander = _randomStep(a);
         ebool[4] memory go;
-        for (uint8 d = 0; d < 4; d++) {
+        for (uint8 d = 0; d < 4; ++d) {
             go[d] = FHE.and(FHE.select(chase, toward[d], wander[d]), alive);
         }
         _step(a, go[0], go[1], go[2], go[3]);
@@ -392,7 +393,7 @@ contract ThePit is ZamaEthereumConfig {
     function _thrones(Game storage g, euint8 dead, euint8 zero) private {
         // Your throne falls if a real foe stands on it.
         ebool fell = g.lost;
-        for (uint8 f = 0; f < FOES; f++) {
+        for (uint8 f = 0; f < FOES; ++f) {
             fell = FHE.or(fell, _occupies(g.foes[f], g.hqR, g.hqC));
         }
         // ...or if both your armies are dead.
@@ -400,13 +401,13 @@ contract ThePit is ZamaEthereumConfig {
         g.lost = FHE.or(fell, wiped);
 
         // A warlord falls if one of your real armies stands on its throne; its armies collapse.
-        for (uint8 w = 0; w < 2; w++) {
+        for (uint8 w = 0; w < 2; ++w) {
             ebool hit = FHE.or(
                 _occupies(g.mine[0], g.foeHqR[w], g.foeHqC[w]),
                 _occupies(g.mine[1], g.foeHqR[w], g.foeHqC[w])
             );
             g.down[w] = FHE.or(g.down[w], hit);
-            for (uint8 k = 0; k < 2; k++) {
+            for (uint8 k = 0; k < 2; ++k) {
                 Army storage f = g.foes[w * 2 + k];
                 f.r = FHE.select(g.down[w], dead, f.r);
                 f.c = FHE.select(g.down[w], dead, f.c);
@@ -424,16 +425,16 @@ contract ThePit is ZamaEthereumConfig {
     function _vision(Game storage g, euint8 dead) private {
         euint8[2] memory mr1;
         euint8[2] memory mc1;
-        for (uint8 m = 0; m < ARMIES; m++) {
+        for (uint8 m = 0; m < ARMIES; ++m) {
             mr1[m] = FHE.add(g.mine[m].r, 1);
             mc1[m] = FHE.add(g.mine[m].c, 1);
         }
-        for (uint8 f = 0; f < FOES; f++) {
+        for (uint8 f = 0; f < FOES; ++f) {
             Army storage foe = g.foes[f];
             euint8 fr1 = FHE.add(foe.r, 1);
             euint8 fc1 = FHE.add(foe.c, 1);
             ebool seen = FHE.asEbool(false);
-            for (uint8 m = 0; m < ARMIES; m++) {
+            for (uint8 m = 0; m < ARMIES; ++m) {
                 ebool near = FHE.and(
                     FHE.and(FHE.le(foe.r, mr1[m]), FHE.le(g.mine[m].r, fr1)),
                     FHE.and(FHE.le(foe.c, mc1[m]), FHE.le(g.mine[m].c, fc1))
@@ -449,21 +450,21 @@ contract ThePit is ZamaEthereumConfig {
     /// @dev Re-grant ACLs after handles change. Player: own armies, throne, view. Public: status flags.
     function _grantAll(Game storage g) private {
         address p = g.player;
-        for (uint8 m = 0; m < ARMIES; m++) {
+        for (uint8 m = 0; m < ARMIES; ++m) {
             _own(g.mine[m].r, p);
             _own(g.mine[m].c, p);
             _own(g.mine[m].s, p);
         }
         _own(g.hqR, p);
         _own(g.hqC, p);
-        for (uint8 i = 0; i < FOES; i++) {
+        for (uint8 i = 0; i < FOES; ++i) {
             FHE.allowThis(g.foes[i].r);
             FHE.allowThis(g.foes[i].c);
             FHE.allowThis(g.foes[i].s);
             _own(g.viewR[i], p);
             _own(g.viewC[i], p);
         }
-        for (uint8 w = 0; w < 2; w++) {
+        for (uint8 w = 0; w < 2; ++w) {
             FHE.allowThis(g.foeHqR[w]);
             FHE.allowThis(g.foeHqC[w]);
             FHE.allowThis(g.aggression[w]);

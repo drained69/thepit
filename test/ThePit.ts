@@ -1,5 +1,6 @@
 import { HardhatEthersSigner } from "@nomicfoundation/hardhat-ethers/signers";
 import { expect } from "chai";
+import type { TransactionReceipt } from "ethers";
 import { ethers, fhevm } from "hardhat";
 import { FhevmType } from "@fhevm/hardhat-plugin";
 import { ThePit, ThePit__factory } from "../types";
@@ -82,7 +83,7 @@ const HCU_CAP = 20_000_000;
 const DEPTH_CAP = 5_000_000;
 const hcu: Record<string, { max: number; maxDepth: number; n: number }> = {};
 
-function recordHCU(name: string, receipt: ethers.TransactionReceipt | null) {
+function recordHCU(name: string, receipt: TransactionReceipt | null) {
   if (!receipt) throw new Error("no receipt");
   const info = fhevm.computeTransactionHCU(receipt);
   const row = (hcu[name] ??= { max: 0, maxDepth: 0, n: 0 });
@@ -159,7 +160,8 @@ describe("ThePit", function () {
     const vh = await pit.viewHandles(id);
     const dec = (h: string) => fhevm.userDecryptEuint(FhevmType.euint8, h, pitAddress, player).then(Number);
     const mine = [];
-    for (let m = 0; m < 2; m++) mine.push({ r: await dec(mh[m * 3]), c: await dec(mh[m * 3 + 1]), s: await dec(mh[m * 3 + 2]) });
+    for (let m = 0; m < 2; m++)
+      mine.push({ r: await dec(mh[m * 3]), c: await dec(mh[m * 3 + 1]), s: await dec(mh[m * 3 + 2]) });
     const hq = { r: await dec(mh[6]), c: await dec(mh[7]) };
     const view = [];
     for (let f = 0; f < 4; f++) view.push({ r: await dec(vh[f * 2]), c: await dec(vh[f * 2 + 1]) });
@@ -172,9 +174,11 @@ describe("ThePit", function () {
     const rh = await pit.revealHandles(id);
     const sh = await pit.statusHandles(id);
     const mine: Army[] = [];
-    for (let m = 0; m < 2; m++) mine.push({ r: await peek(mh[m * 3]), c: await peek(mh[m * 3 + 1]), s: await peek(mh[m * 3 + 2]) });
+    for (let m = 0; m < 2; m++)
+      mine.push({ r: await peek(mh[m * 3]), c: await peek(mh[m * 3 + 1]), s: await peek(mh[m * 3 + 2]) });
     const foes: Army[] = [];
-    for (let f = 0; f < 4; f++) foes.push({ r: await peek(rh[f * 3]), c: await peek(rh[f * 3 + 1]), s: await peek(rh[f * 3 + 2]) });
+    for (let f = 0; f < 4; f++)
+      foes.push({ r: await peek(rh[f * 3]), c: await peek(rh[f * 3 + 1]), s: await peek(rh[f * 3 + 2]) });
     return {
       mine,
       foes,

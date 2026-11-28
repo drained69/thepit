@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ThePit</title>
+    <meta
+      name="description"
+      content="A fog-of-war strategy game on Zama FHEVM where even the developer cannot see the map."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23141210'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23e8743b'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <span class="mark" aria-hidden="true"></span>
+        <h1>ThePit</h1>
+        <span class="tag">fog of war on Zama FHEVM</span>
+      </div>
+      <div class="meta">
+        <span id="mode" class="pill">not started</span>
+        <span id="turn" class="pill">turn –</span>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="board-wrap">
+        <div id="board" class="board" role="grid" aria-label="The pit, 6 by 6"></div>
+        <p id="hint" class="hint"></p>
+      </section>
+
+      <aside class="side">
+        <section id="setup" class="panel">
+          <h2>Descend</h2>
+          <p class="muted">
+            Hide your <b>throne</b> in the bottom half (click a cell). Split <b>12 strength</b> between two armies. An
+            army with 0 is a <b>decoy</b>: on-chain it looks exactly like a real one.
+          </p>
+          <label class="split">
+            <span>Army A <b id="sA">6</b></span>
+            <input id="splitRange" type="range" min="0" max="12" value="6" />
+            <span>Army B <b id="sB">6</b></span>
+          </label>
+          <div class="buttons">
+            <button id="playPractice" class="btn">Practice (no wallet)</button>
+            <button id="playChain" class="btn primary">Play on Sepolia</button>
+          </div>
+          <p id="chainNote" class="muted small"></p>
+        </section>
+
+        <section id="orders" class="panel hidden">
+          <h2>Orders</h2>
+          <div class="army-orders" id="armyOrders"></div>
+          <button id="seal" class="btn primary wide">Seal orders</button>
+          <p class="muted small">
+            Keys: <kbd>1</kbd>/<kbd>2</kbd> pick army · arrows set a move · <kbd>Space</kbd> hold ·
+            <kbd>Enter</kbd> seal
+          </p>
+        </section>
+
+        <section id="over" class="panel hidden">
+          <h2 id="overTitle">The pit is quiet</h2>
+          <p id="overText" class="muted"></p>
+          <button id="finish" class="btn primary wide">Prove the outcome &amp; lift the fog</button>
+          <button id="again" class="btn wide hidden">Descend again</button>
+        </section>
+
+        <section class="panel">
+          <h2>Thrones</h2>
+          <ul class="thrones">
+            <li><span id="t0" class="dot"></span> West warlord · top-left 2×2</li>
+            <li><span id="t1" class="dot"></span> East warlord · top-right 2×2</li>
+          </ul>
+        </section>
+
+        <section class="panel log-panel">
+          <h2>Chronicle</h2>
+          <ul id="log" class="log"></ul>
+        </section>
+      </aside>
+    </main>
+
+    <div id="busy" class="busy hidden" role="status" aria-live="polite">
+      <div class="busy-card"><span class="spinner"></span><span id="busyText">…</span></div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

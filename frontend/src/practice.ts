@@ -1,0 +1,141 @@
+// Practice mode: the same rules as contracts/ThePit.sol, run in plain JavaScript in the browser.
+// Nothing here is private (the House lives in this tab's memory); it exists so anyone can learn
+// the game without a wallet. The real game is the Sepolia backend.
+import {
+  BUDGET,
+  DEAD,
+  SIZE,
+  type Army,
+  type Backend,
+  type Cell,
+  type Order,
+  type Reveal,
+  type Snapshot,
+  isOver,
+} from "./types";
+
+const R = (n: number) => Math.floor(Math.random() * n);
+
+function step(a: Army, n: boolean, s: boolean, w: boolean, e: boolean) {
+  a.r = a.r + (s ? 1 : 0) - (n ? 1 : 0);
+  a.c = a.c + (e ? 1 : 0) - (w ? 1 : 0);
+}
+
+function moveMine(a: Army, o: Order) {
+  const alive = a.r < SIZE;
+  step(
+    a,
+    o === 1 && a.r > 0 && alive,
+    o === 2 && a.r < SIZE - 1,
+    o === 3 && a.c > 0 && alive,
+    o === 4 && a.c < SIZE - 1,
+  );
+}
+
+export class PracticeBackend implements Backend {
+  readonly label = "Practice (in your browser, not private)";
+  private turn = 0;
+  private hq: Cell = { r: 5, c: 0 };
+  private mine: Army[] = [];
+  private foes: Army[] = [];
+  private foeHq: Cell[] = [];
+  private aggression: number[] = [];
+  private lost = false;
+  private down: [boolean, boolean] = [false, false];
+  private view: Cell[] = [];
+
+  async start(hq: Cell, s0: number, s1: number): Promise<Snapshot> {
+    const r = Math.max(Math.min(hq.r, SIZE - 1), 3);
+    const c = Math.min(hq.c, SIZE - 1);
+    let a = Math.min(s0, BUDGET);
+    let b = Math.min(s1, BUDGET);
+    if (a + b > BUDGET) a = b = BUDGET / 2;
+    this.hq = { r, c };
+    this.mine = [
+      { r, c, s: a },
+      { r, c, s: b },
+    ];
+    this.foeHq = [
+      { r: R(2), c: R(2) },
+      { r: R(2), c: 4 + R(2) },
+    ];
+    this.aggression = [1 + R(2), 1 + R(2)];
+    this.foes = [0, 1, 2, 3].map((i) => ({ r: R(2), c: R(4) + (i < 2 ? 0 : 2), s: R(8) }));
+    this.view = this.foes.map(() => ({ r: DEAD, c: DEAD }));
+    this.turn = 0;
+    this.lost = false;
+    this.down = [false, false];
+    return this.snapshot();
+  }
+
+  async play(o0: Order, o1: Order): Promise<Snapshot> {
+    // commitOrders
+    moveMine(this.mine[0], o0);
+    moveMine(this.mine[1], o1);
+    this.foes.forEach((f, i) => {
+      const alive = f.r < SIZE;
+      const chase = R(4) < this.aggression[i >> 1];
+      const nN = this.hq.r < f.r;
+      const nS = this.hq.r > f.r;
+      const rowDone = !(nN || nS);
+      const toward = [nN, nS, rowDone && this.hq.c < f.c, rowDone && this.hq.c > f.c];
+      const d = R(4);
+      const wander = [d === 0 && f.r > 0, d === 1 && f.r < SIZE - 1, d === 2 && f.c > 0, d === 3 && f.c < SIZE - 1];
+      const go = toward.map((t, k) => (chase ? t : wander[k]) && alive);
+      step(f, go[0], go[1], go[2], go[3]);
+    });
+
+    // resolve: battles
+    for (const m of this.mine) {
+      for (const f of this.foes) {
+        if (!(m.r === f.r && m.c === f.c)) continue;
+        const mWins = m.s > f.s;
+        const fWins = f.s > m.s;
+        const ms = m.s;
+        const fs = f.s;
+        m.s = mWins ? ms - fs : 0;
+        f.s = fWins ? fs - ms : 0;
+        if (!mWins) Object.assign(m, { r: DEAD, c: DEAD });
+        if (!fWins) Object.assign(f, { r: DEAD, c: DEAD });
+      }
+    }
+    // thrones
+    const occ = (a: Army, p: Cell) => a.r === p.r && a.c === p.c && a.s > 0;
+    this.lost =
+      this.lost || this.foes.some((f) => occ(f, this.hq)) || (this.mine[0].r === DEAD && this.mine[1].r === DEAD);
+    for (const w of [0, 1]) {
+      this.down[w] = this.down[w] || this.mine.some((m) => occ(m, this.foeHq[w]));
+      if (this.down[w]) for (const k of [0, 1]) this.foes[w * 2 + k] = { r: DEAD, c: DEAD, s: 0 };
+    }
+    // vision
+    this.view = this.foes.map((f) =>
+      this.mine.some((m) => f.r <= m.r + 1 && m.r <= f.r + 1 && f.c <= m.c + 1 && m.c <= f.c + 1)
+        ? { r: f.r, c: f.c }
+        : { r: DEAD, c: DEAD },
+    );
+    this.turn += 1;
+    return this.snapshot();
+  }
+
+  async finish(): Promise<Reveal> {
+    const outcome = isOver(this.snapshot());
+    if (!outcome) throw new Error("The game is not over yet");
+    return {
+      outcome,
+      foes: this.foes.map((f) => ({ ...f })),
+      foeHq: this.foeHq.map((h) => ({ ...h })),
+      aggression: [...this.aggression],
+    };
+  }
+
+  private snapshot(): Snapshot {
+    return {
+      turn: this.turn,
+      mine: this.mine.map((a) => ({ ...a })),
+      hq: { ...this.hq },
+      view: this.view.map((v) => ({ ...v })),
+      lost: this.lost,
+      down: [...this.down] as [boolean, boolean],
+    };
+  }
+}
