@@ -1,0 +1,481 @@
+// SPDX-License-Identifier: BSD-3-Clause-Clear
+pragma solidity ^0.8.24;
+
+import {FHE, ebool, euint8, externalEuint8} from "@fhevm/solidity/lib/FHE.sol";
+import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
+
+/// @title ThePit: a fog-of-war strategy game where even the developer cannot see the map
+/// @notice You command two armies and hide a throne in the bottom half of a 6x6 pit. Two warlords
+///         (the House) hide their thrones in the top corners and move their own armies. Every position,
+///         every strength and every warlord decision is an FHE ciphertext. You only ever see your own
+///         units, plus enemy armies standing next to yours. Capture both enemy thrones to win.
+/// @dev Board cells are (row, col) with 0 <= row, col <= 5. A dead army sits at (DEAD, DEAD).
+///      Each turn is two transactions: `commitOrders` (your moves + warlord moves) and `resolve`
+///      (battles, throne captures, vision). The split keeps each transaction under the 20M HCU cap.
+contract ThePit is ZamaEthereumConfig {
+    // ---------------------------------------------------------------------------------------------
+    // Rules
+    // ---------------------------------------------------------------------------------------------
+
+    uint8 public constant SIZE = 6;
+    uint8 public constant MAX_ROW = SIZE - 1;
+    uint8 public constant DEAD = 31;
+    uint8 public constant MAX_TURNS = 30;
+    /// @notice Total strength you split between your two armies. 0 makes an army a decoy.
+    uint8 public constant STRENGTH_BUDGET = 12;
+    uint8 public constant ARMIES = 2;
+    uint8 public constant FOES = 4; // foes 0,1 belong to warlord 0; foes 2,3 to warlord 1
+
+    // Orders: 0 hold, 1 north (row-1), 2 south (row+1), 3 west (col-1), 4 east (col+1)
+
+    enum Phase {
+        Orders,
+        Resolve,
+        Over
+    }
+
+    enum Outcome {
+        None,
+        Victory, // both thrones captured
+        Defeat, // your throne fell or both armies died
+        Survived // reached MAX_TURNS without falling
+    }
+
+    struct Army {
+        euint8 r;
+        euint8 c;
+        euint8 s;
+    }
+
+    struct Game {
+        address player;
+        uint8 turn;
+        Phase phase;
+        Outcome outcome;
+        euint8 hqR;
+        euint8 hqC;
+        ebool lost;
+        Army[2] mine;
+        Army[4] foes;
+        euint8[2] foeHqR;
+        euint8[2] foeHqC;
+        euint8[2] aggression;
+        ebool[2] down;
+        euint8[4] viewR;
+        euint8[4] viewC;
+    }
+
+    mapping(uint256 => Game) private _games;
+    mapping(address => uint256) public latestGameOf;
+    uint256 public gameCount;
+
+    event GameStarted(uint256 indexed gameId, address indexed player);
+    event OrdersSealed(uint256 indexed gameId, uint8 turn);
+    event TurnResolved(uint256 indexed gameId, uint8 turn);
+    event GameOver(uint256 indexed gameId, Outcome outcome, uint8 turn);
+
+    error NotPlayer();
+    error WrongPhase();
+    error NotOver();
+    error UnknownGame();
+
+    modifier onlyPlayer(uint256 gameId) {
+        if (_games[gameId].player != msg.sender) revert NotPlayer();
+        _;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Start
+    // ---------------------------------------------------------------------------------------------
+
+    /// @notice Start a game.
+    /// @param hqRow encrypted throne row, clamped to rows 3..5 (your half)
+    /// @param hqCol encrypted throne column, clamped to 0..5
+    /// @param s0 encrypted strength of army 0
+    /// @param s1 encrypted strength of army 1. If s0 + s1 > STRENGTH_BUDGET both become 6.
+    function startGame(
+        externalEuint8 hqRow,
+        externalEuint8 hqCol,
+        externalEuint8 s0,
+        externalEuint8 s1,
+        bytes calldata proof
+    ) external returns (uint256 gameId) {
+        gameId = ++gameCount;
+        Game storage g = _games[gameId];
+        g.player = msg.sender;
+        latestGameOf[msg.sender] = gameId;
+
+        // Your throne, kept in your half of the pit.
+        g.hqR = FHE.max(FHE.min(FHE.fromExternal(hqRow, proof), MAX_ROW), 3);
+        g.hqC = FHE.min(FHE.fromExternal(hqCol, proof), MAX_ROW);
+        _setupArmies(g, FHE.fromExternal(s0, proof), FHE.fromExternal(s1, proof));
+        _setupHouse(g);
+
+        _grantAll(g);
+        emit GameStarted(gameId, msg.sender);
+    }
+
+    /// @dev Your strengths, within budget. A 0 is a decoy that looks exactly like a real army.
+    function _setupArmies(Game storage g, euint8 s0, euint8 s1) private {
+        euint8 a = FHE.min(s0, STRENGTH_BUDGET);
+        euint8 b = FHE.min(s1, STRENGTH_BUDGET);
+        ebool fair = FHE.le(FHE.add(a, b), STRENGTH_BUDGET);
+        euint8 half = FHE.asEuint8(STRENGTH_BUDGET / 2);
+        g.mine[0] = Army(g.hqR, g.hqC, FHE.select(fair, a, half));
+        g.mine[1] = Army(g.hqR, g.hqC, FHE.select(fair, b, half));
+    }
+
+    /// @dev The House: thrones hidden in a 2x2 corner each, armies scattered near them, random
+    ///      strengths (0 = a warlord decoy) and a random temper. Nobody can read any of it.
+    ///      Tuned with scripts/balance.mjs: a blind scripted raider wins ~40-65%, turtling never wins.
+    function _setupHouse(Game storage g) private {
+        for (uint8 w = 0; w < 2; w++) {
+            g.foeHqR[w] = FHE.randEuint8(2); // rows 0..1
+            g.foeHqC[w] = FHE.add(FHE.randEuint8(2), w == 0 ? 0 : 4); // cols 0..1 or 4..5
+            g.aggression[w] = FHE.add(FHE.randEuint8(2), 1); // chases 1/4 or 2/4 of the time
+            // Distinct "false" handles per flag (a trivial asEbool(false) would be one shared handle,
+            // and the three status flags must be separate handles for the public decryption proof).
+            g.down[w] = FHE.eq(g.foeHqR[w], DEAD);
+            _spawnFoe(g.foes[w * 2], w);
+            _spawnFoe(g.foes[w * 2 + 1], w);
+        }
+        g.lost = FHE.eq(g.hqR, DEAD);
+
+        euint8 unseen = FHE.asEuint8(DEAD);
+        for (uint8 i = 0; i < FOES; i++) {
+            g.viewR[i] = unseen;
+            g.viewC[i] = unseen;
+        }
+    }
+
+    function _spawnFoe(Army storage f, uint8 w) private {
+        f.r = FHE.randEuint8(2); // rows 0..1
+        f.c = FHE.add(FHE.randEuint8(4), w == 0 ? 0 : 2); // cols 0..3 or 2..5
+        f.s = FHE.randEuint8(8); // strength 0..7
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Turn, part 1: sealed orders
+    // ---------------------------------------------------------------------------------------------
+
+    /// @notice Seal your orders for this turn. The warlords move in the same transaction.
+    function commitOrders(
+        uint256 gameId,
+        externalEuint8 order0,
+        externalEuint8 order1,
+        bytes calldata proof
+    ) external onlyPlayer(gameId) {
+        Game storage g = _games[gameId];
+        if (g.phase != Phase.Orders) revert WrongPhase();
+
+        _moveMine(g.mine[0], FHE.fromExternal(order0, proof));
+        _moveMine(g.mine[1], FHE.fromExternal(order1, proof));
+
+        for (uint8 i = 0; i < FOES; i++) {
+            _moveFoe(g, i);
+        }
+
+        g.phase = Phase.Resolve;
+        _grantAll(g);
+        emit OrdersSealed(gameId, g.turn);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Turn, part 2: the pit resolves
+    // ---------------------------------------------------------------------------------------------
+
+    /// @notice Resolve battles, throne captures and your vision for this turn.
+    function resolve(uint256 gameId) external onlyPlayer(gameId) {
+        Game storage g = _games[gameId];
+        if (g.phase != Phase.Resolve) revert WrongPhase();
+
+        euint8 dead = FHE.asEuint8(DEAD);
+        euint8 zero = FHE.asEuint8(0);
+
+        // 1. Battles: wherever one of your armies shares a cell with a foe.
+        for (uint8 m = 0; m < ARMIES; m++) {
+            for (uint8 f = 0; f < FOES; f++) {
+                _battle(g.mine[m], g.foes[f], dead, zero);
+            }
+        }
+
+        // 2. Thrones. A decoy (strength 0) cannot capture anything.
+        _thrones(g, dead, zero);
+
+        // 3. Vision: you see a foe only if it stands within one cell (incl. diagonals) of a living army.
+        _vision(g, dead);
+
+        g.turn += 1;
+        g.phase = Phase.Orders;
+        _grantAll(g);
+        emit TurnResolved(gameId, g.turn);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // End: prove the outcome, then lift the fog
+    // ---------------------------------------------------------------------------------------------
+
+    /// @notice End the game with a KMS-signed public decryption of (lost, down[0], down[1]).
+    /// @dev Get `cleartexts` and `proof` from the relayer's publicDecrypt on `statusHandles(gameId)`.
+    ///      Reverts if nobody has won or lost and the turn limit has not been reached.
+    function finish(uint256 gameId, bytes calldata cleartexts, bytes calldata proof) external {
+        Game storage g = _games[gameId];
+        if (g.player == address(0)) revert UnknownGame();
+        if (g.phase != Phase.Orders) revert WrongPhase();
+
+        bytes32[] memory handles = new bytes32[](3);
+        handles[0] = FHE.toBytes32(g.lost);
+        handles[1] = FHE.toBytes32(g.down[0]);
+        handles[2] = FHE.toBytes32(g.down[1]);
+        FHE.checkSignatures(handles, cleartexts, proof);
+        (bool lost, bool down0, bool down1) = abi.decode(cleartexts, (bool, bool, bool));
+
+        Outcome outcome;
+        if (lost) outcome = Outcome.Defeat;
+        else if (down0 && down1) outcome = Outcome.Victory;
+        else if (g.turn >= MAX_TURNS) outcome = Outcome.Survived;
+        else revert NotOver();
+
+        g.outcome = outcome;
+        g.phase = Phase.Over;
+
+        // The fog lifts: everything becomes publicly decryptable.
+        for (uint8 i = 0; i < FOES; i++) {
+            FHE.makePubliclyDecryptable(g.foes[i].r);
+            FHE.makePubliclyDecryptable(g.foes[i].c);
+            FHE.makePubliclyDecryptable(g.foes[i].s);
+        }
+        for (uint8 w = 0; w < 2; w++) {
+            FHE.makePubliclyDecryptable(g.foeHqR[w]);
+            FHE.makePubliclyDecryptable(g.foeHqC[w]);
+            FHE.makePubliclyDecryptable(g.aggression[w]);
+        }
+        for (uint8 m = 0; m < ARMIES; m++) {
+            FHE.makePubliclyDecryptable(g.mine[m].r);
+            FHE.makePubliclyDecryptable(g.mine[m].c);
+            FHE.makePubliclyDecryptable(g.mine[m].s);
+        }
+        FHE.makePubliclyDecryptable(g.hqR);
+        FHE.makePubliclyDecryptable(g.hqC);
+
+        emit GameOver(gameId, outcome, g.turn);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Views (handles only; decrypt them with the relayer SDK)
+    // ---------------------------------------------------------------------------------------------
+
+    function gameInfo(
+        uint256 gameId
+    ) external view returns (address player, uint8 turn, Phase phase, Outcome outcome) {
+        Game storage g = _games[gameId];
+        return (g.player, g.turn, g.phase, g.outcome);
+    }
+
+    /// @notice Your two armies as [r0, c0, s0, r1, c1, s1] plus throne [hqR, hqC]. Decryptable by the player.
+    function myHandles(uint256 gameId) external view returns (bytes32[8] memory h) {
+        Game storage g = _games[gameId];
+        for (uint8 m = 0; m < ARMIES; m++) {
+            h[m * 3] = FHE.toBytes32(g.mine[m].r);
+            h[m * 3 + 1] = FHE.toBytes32(g.mine[m].c);
+            h[m * 3 + 2] = FHE.toBytes32(g.mine[m].s);
+        }
+        h[6] = FHE.toBytes32(g.hqR);
+        h[7] = FHE.toBytes32(g.hqC);
+    }
+
+    /// @notice What you can see of the four foes as [r0, c0, r1, c1, ...]. DEAD (31) means unseen.
+    function viewHandles(uint256 gameId) external view returns (bytes32[8] memory h) {
+        Game storage g = _games[gameId];
+        for (uint8 i = 0; i < FOES; i++) {
+            h[i * 2] = FHE.toBytes32(g.viewR[i]);
+            h[i * 2 + 1] = FHE.toBytes32(g.viewC[i]);
+        }
+    }
+
+    /// @notice Public flags [lost, throne0Down, throne1Down]. Anyone can decrypt these.
+    function statusHandles(uint256 gameId) external view returns (bytes32[3] memory h) {
+        Game storage g = _games[gameId];
+        h[0] = FHE.toBytes32(g.lost);
+        h[1] = FHE.toBytes32(g.down[0]);
+        h[2] = FHE.toBytes32(g.down[1]);
+    }
+
+    /// @notice The House's secrets as [foes r,c,s x4 (12), thrones r,c x2 (4), aggression x2 (2)].
+    ///         Only decryptable after `finish`.
+    function revealHandles(uint256 gameId) external view returns (bytes32[18] memory h) {
+        Game storage g = _games[gameId];
+        for (uint8 i = 0; i < FOES; i++) {
+            h[i * 3] = FHE.toBytes32(g.foes[i].r);
+            h[i * 3 + 1] = FHE.toBytes32(g.foes[i].c);
+            h[i * 3 + 2] = FHE.toBytes32(g.foes[i].s);
+        }
+        for (uint8 w = 0; w < 2; w++) {
+            h[12 + w * 2] = FHE.toBytes32(g.foeHqR[w]);
+            h[13 + w * 2] = FHE.toBytes32(g.foeHqC[w]);
+            h[16 + w] = FHE.toBytes32(g.aggression[w]);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Internals
+    // ---------------------------------------------------------------------------------------------
+
+    /// @dev Moves a living army one cell by an encrypted order. Off-board or invalid orders hold.
+    function _moveMine(Army storage a, euint8 order) private {
+        ebool alive = FHE.lt(a.r, SIZE);
+        ebool n = FHE.and(FHE.and(FHE.eq(order, 1), FHE.gt(a.r, 0)), alive);
+        ebool s = FHE.and(FHE.eq(order, 2), FHE.lt(a.r, MAX_ROW)); // dead rows (31) fail lt
+        ebool w = FHE.and(FHE.and(FHE.eq(order, 3), FHE.gt(a.c, 0)), alive);
+        ebool e = FHE.and(FHE.eq(order, 4), FHE.lt(a.c, MAX_ROW));
+        _step(a, n, s, w, e);
+    }
+
+    /// @dev Warlord brain, fully encrypted: with probability aggression/4 step toward your throne
+    ///      (rows first, then columns), otherwise wander in a random direction.
+    function _moveFoe(Game storage g, uint8 i) private {
+        Army storage a = g.foes[i];
+        ebool alive = FHE.lt(a.r, SIZE);
+        ebool chase = FHE.lt(FHE.randEuint8(4), g.aggression[i / 2]);
+
+        ebool[4] memory toward = _chaseStep(a, g.hqR, g.hqC);
+        ebool[4] memory wander = _randomStep(a);
+        ebool[4] memory go;
+        for (uint8 d = 0; d < 4; d++) {
+            go[d] = FHE.and(FHE.select(chase, toward[d], wander[d]), alive);
+        }
+        _step(a, go[0], go[1], go[2], go[3]);
+    }
+
+    /// @dev One step toward (tr, tc): rows first, then columns. Returns [n, s, w, e].
+    function _chaseStep(Army storage a, euint8 tr, euint8 tc) private returns (ebool[4] memory d) {
+        d[0] = FHE.lt(tr, a.r);
+        d[1] = FHE.gt(tr, a.r);
+        ebool rowDone = FHE.not(FHE.or(d[0], d[1]));
+        d[2] = FHE.and(rowDone, FHE.lt(tc, a.c));
+        d[3] = FHE.and(rowDone, FHE.gt(tc, a.c));
+    }
+
+    /// @dev One random in-bounds step (or hold at an edge). Returns [n, s, w, e].
+    function _randomStep(Army storage a) private returns (ebool[4] memory d) {
+        euint8 dir = FHE.randEuint8(4);
+        d[0] = FHE.and(FHE.eq(dir, 0), FHE.gt(a.r, 0));
+        d[1] = FHE.and(FHE.eq(dir, 1), FHE.lt(a.r, MAX_ROW));
+        d[2] = FHE.and(FHE.eq(dir, 2), FHE.gt(a.c, 0));
+        d[3] = FHE.and(FHE.eq(dir, 3), FHE.lt(a.c, MAX_ROW));
+    }
+
+    function _step(Army storage a, ebool n, ebool s, ebool w, ebool e) private {
+        a.r = FHE.sub(FHE.add(a.r, FHE.asEuint8(s)), FHE.asEuint8(n));
+        a.c = FHE.sub(FHE.add(a.c, FHE.asEuint8(e)), FHE.asEuint8(w));
+    }
+
+    /// @dev Same cell => fight. Stronger survives with (its - their) strength; ties kill both.
+    function _battle(Army storage m, Army storage f, euint8 dead, euint8 zero) private {
+        ebool meet = FHE.and(FHE.eq(m.r, f.r), FHE.eq(m.c, f.c));
+        ebool mWins = FHE.gt(m.s, f.s);
+        ebool fWins = FHE.gt(f.s, m.s);
+
+        euint8 ms = FHE.select(mWins, FHE.sub(m.s, f.s), zero);
+        euint8 fs = FHE.select(fWins, FHE.sub(f.s, m.s), zero);
+        m.s = FHE.select(meet, ms, m.s);
+        f.s = FHE.select(meet, fs, f.s);
+
+        ebool mDies = FHE.and(meet, FHE.not(mWins));
+        ebool fDies = FHE.and(meet, FHE.not(fWins));
+        m.r = FHE.select(mDies, dead, m.r);
+        m.c = FHE.select(mDies, dead, m.c);
+        f.r = FHE.select(fDies, dead, f.r);
+        f.c = FHE.select(fDies, dead, f.c);
+    }
+
+    function _thrones(Game storage g, euint8 dead, euint8 zero) private {
+        // Your throne falls if a real foe stands on it.
+        ebool fell = g.lost;
+        for (uint8 f = 0; f < FOES; f++) {
+            fell = FHE.or(fell, _occupies(g.foes[f], g.hqR, g.hqC));
+        }
+        // ...or if both your armies are dead.
+        ebool wiped = FHE.and(FHE.eq(g.mine[0].r, DEAD), FHE.eq(g.mine[1].r, DEAD));
+        g.lost = FHE.or(fell, wiped);
+
+        // A warlord falls if one of your real armies stands on its throne; its armies collapse.
+        for (uint8 w = 0; w < 2; w++) {
+            ebool hit = FHE.or(
+                _occupies(g.mine[0], g.foeHqR[w], g.foeHqC[w]),
+                _occupies(g.mine[1], g.foeHqR[w], g.foeHqC[w])
+            );
+            g.down[w] = FHE.or(g.down[w], hit);
+            for (uint8 k = 0; k < 2; k++) {
+                Army storage f = g.foes[w * 2 + k];
+                f.r = FHE.select(g.down[w], dead, f.r);
+                f.c = FHE.select(g.down[w], dead, f.c);
+                f.s = FHE.select(g.down[w], zero, f.s);
+            }
+        }
+    }
+
+    function _occupies(Army storage a, euint8 r, euint8 c) private returns (ebool) {
+        return FHE.and(FHE.and(FHE.eq(a.r, r), FHE.eq(a.c, c)), FHE.gt(a.s, 0));
+    }
+
+    /// @dev For each foe: seen = some living army of yours is within Chebyshev distance 1.
+    ///      |x - y| <= 1  <=>  x <= y + 1 && y <= x + 1  (no abs, no wraparound for 0..5 and 31).
+    function _vision(Game storage g, euint8 dead) private {
+        euint8[2] memory mr1;
+        euint8[2] memory mc1;
+        for (uint8 m = 0; m < ARMIES; m++) {
+            mr1[m] = FHE.add(g.mine[m].r, 1);
+            mc1[m] = FHE.add(g.mine[m].c, 1);
+        }
+        for (uint8 f = 0; f < FOES; f++) {
+            Army storage foe = g.foes[f];
+            euint8 fr1 = FHE.add(foe.r, 1);
+            euint8 fc1 = FHE.add(foe.c, 1);
+            ebool seen = FHE.asEbool(false);
+            for (uint8 m = 0; m < ARMIES; m++) {
+                ebool near = FHE.and(
+                    FHE.and(FHE.le(foe.r, mr1[m]), FHE.le(g.mine[m].r, fr1)),
+                    FHE.and(FHE.le(foe.c, mc1[m]), FHE.le(g.mine[m].c, fc1))
+                );
+                seen = FHE.or(seen, near);
+            }
+            // A dead army at (31,31) "sees" dead foes at (31,31): harmless, both read as unseen.
+            g.viewR[f] = FHE.select(seen, foe.r, dead);
+            g.viewC[f] = FHE.select(seen, foe.c, dead);
+        }
+    }
+
+    /// @dev Re-grant ACLs after handles change. Player: own armies, throne, view. Public: status flags.
+    function _grantAll(Game storage g) private {
+        address p = g.player;
+        for (uint8 m = 0; m < ARMIES; m++) {
+            _own(g.mine[m].r, p);
+            _own(g.mine[m].c, p);
+            _own(g.mine[m].s, p);
+        }
+        _own(g.hqR, p);
+        _own(g.hqC, p);
+        for (uint8 i = 0; i < FOES; i++) {
+            FHE.allowThis(g.foes[i].r);
+            FHE.allowThis(g.foes[i].c);
+            FHE.allowThis(g.foes[i].s);
+            _own(g.viewR[i], p);
+            _own(g.viewC[i], p);
+        }
+        for (uint8 w = 0; w < 2; w++) {
+            FHE.allowThis(g.foeHqR[w]);
+            FHE.allowThis(g.foeHqC[w]);
+            FHE.allowThis(g.aggression[w]);
+            FHE.allowThis(g.down[w]);
+            FHE.makePubliclyDecryptable(g.down[w]);
+        }
+        FHE.allowThis(g.lost);
+        FHE.makePubliclyDecryptable(g.lost);
+    }
+
+    function _own(euint8 v, address p) private {
+        FHE.allowThis(v);
+        FHE.allow(v, p);
+    }
+}
