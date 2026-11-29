@@ -1,5 +1,7 @@
-import { chainAvailable, SepoliaBackend } from "./chain";
-import { DuelBackend } from "./duel";
+// The Sepolia and duel clients (with ethers and the Zama SDK) load only when a wallet button is used.
+import type { SepoliaBackend } from "./chain";
+import type { DuelBackend } from "./duel";
+import { chainAvailable } from "./env";
 import { PracticeBackend } from "./practice";
 import {
   BUDGET,
@@ -60,8 +62,9 @@ type Ghost = (Cell & { turn: number }) | null;
 /** How many turns a "last seen" mark lingers. */
 const GHOST_TURNS = 3;
 
-const isChain = () => state.backend instanceof SepoliaBackend || state.backend instanceof DuelBackend;
-const isDuel = () => state.backend instanceof DuelBackend;
+const isChain = () => state.backend?.kind === "chain" || state.backend?.kind === "duel";
+const isDuel = () => state.backend?.kind === "duel";
+const isSolo = () => state.backend?.kind === "chain";
 const foeName = (i: number) => (isDuel() ? "Rival" : WARLORD[i >> 1]);
 
 const cellName = (p: Cell) => `${"ABCDEF"[p.c]}${p.r + 1}`;
@@ -249,7 +252,7 @@ function renderHall() {
   const h = state.hall;
   const list = $("hall");
   list.innerHTML = "";
-  $("hallScope").textContent = state.backend instanceof SepoliaBackend ? "on-chain" : "this browser";
+  $("hallScope").textContent = isChain() ? "on-chain" : "this browser";
   if (!h) {
     $("myStats").textContent = "Fastest victories, hardest first.";
     return;
@@ -323,7 +326,7 @@ function renderWallet() {
   $("balance").textContent = w ? `${w.balance}` : "–";
   $("stakeShown").textContent = s?.stake != null ? `${s.stake}` : "none";
   $("claim").classList.toggle("hidden", !isChain() || !w || w.claimed);
-  $("share").classList.toggle("hidden", !(state.backend instanceof SepoliaBackend));
+  $("share").classList.toggle("hidden", !isSolo());
 }
 
 function render() {
@@ -617,7 +620,10 @@ if (INVITE) {
   log(`You were invited to duel #${INVITE}. Hide your throne in the top half, then press Join.`, "gold");
 }
 if (import.meta.env.VITE_PRACTICE_ONLY === "1") duelBtn.hidden = true;
-duelBtn.onclick = () => {
+duelBtn.onclick = async () => {
+  if (state.backend) return;
+  busy("Loading wallet support…");
+  const { DuelBackend } = await import("./duel");
   const b = new DuelBackend(ARENA_ADDRESS!, INVITE);
   begin(b, async () => {
     await b.connect(busy);
@@ -627,7 +633,30 @@ duelBtn.onclick = () => {
       log(`Duel #${b.duel.id} is open. Use "Copy invite link" and send it to your rival.`, "gold");
   });
 };
-$("playChain").onclick = () => {
+// Start fetching the wallet code as soon as a player shows intent (hover, focus, touch).
+const warm = (load: () => Promise<unknown>) => {
+  let started = false;
+  return () => {
+    if (!started) {
+      started = true;
+      void load().catch(() => (started = false));
+    }
+  };
+};
+const warmChain = warm(() => import("./chain"));
+const warmDuel = warm(() => import("./duel"));
+for (const [id, fn] of [
+  ["playChain", warmChain],
+  ["watchBtn", warmChain],
+  ["playDuel", warmDuel],
+] as const) {
+  for (const ev of ["pointerenter", "focus", "touchstart"]) $(id).addEventListener(ev, fn, { passive: true });
+}
+
+$("playChain").onclick = async () => {
+  if (state.backend) return;
+  busy("Loading wallet support…");
+  const { SepoliaBackend } = await import("./chain");
   const b = new SepoliaBackend(PIT_ADDRESS!);
   begin(b, async () => {
     await b.connect(busy);
@@ -642,6 +671,8 @@ $("watchBtn").onclick = async () => {
   }
   if (state.backend) return;
   (document.activeElement as HTMLElement | null)?.blur();
+  busy("Loading wallet support…");
+  const { SepoliaBackend } = await import("./chain");
   const b = new SepoliaBackend(PIT_ADDRESS!, who);
   state.backend = b;
   const snap = await run(async () => {

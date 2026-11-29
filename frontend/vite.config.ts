@@ -5,6 +5,11 @@ export default defineConfig({
   base: process.env.VITE_BASE ?? "/",
   // The relayer SDK ships its own WASM; let Vite serve it as-is instead of pre-bundling it.
   optimizeDeps: { exclude: ["@zama-fhe/relayer-sdk"] },
-  build: { target: "es2022" },
+  build: {
+    target: "es2022",
+    // The only chunk over 500 kB is Zama's relayer SDK (and its WASM), which loads lazily when a player
+    // picks a Sepolia mode; the page itself starts from a ~21 kB script.
+    chunkSizeWarningLimit: 600,
+  },
   worker: { format: "es" },
 });

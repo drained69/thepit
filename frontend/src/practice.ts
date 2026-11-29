@@ -41,6 +41,7 @@ function moveMine(a: Army, o: Order) {
 
 export class PracticeBackend implements Backend {
   readonly label = "Practice (in your browser, not private)";
+  readonly kind = "practice" as const;
   private turn = 0;
   private hq: Cell = { r: 5, c: 0 };
   private mine: Army[] = [];

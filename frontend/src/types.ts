@@ -54,6 +54,8 @@ export type Hall = { records: HallRecord[]; mine: Stats; me: string };
 
 export interface Backend {
   readonly label: string;
+  /** practice: this browser · chain: solo on Sepolia · duel: player vs player on Sepolia */
+  readonly kind: "practice" | "chain" | "duel";
   start(hq: Cell, s0: number, s1: number, difficulty: Difficulty, progress: Progress): Promise<Snapshot>;
   hall(progress: Progress): Promise<Hall>;
   play(o0: Order, o1: Order, progress: Progress): Promise<Snapshot>;

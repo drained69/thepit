@@ -1,7 +1,8 @@
 // Sepolia mode: the real game. Every position, strength and warlord decision lives on-chain as an
 // FHE ciphertext. This tab only ever decrypts what the contract's ACL grants to your wallet (or, in
 // spectator mode, what a player delegated to you through Zama's ACL).
-import { BrowserProvider, Contract, getAddress, hexlify, type Eip1193Provider, type Signer } from "ethers";
+import "./env";
+import { BrowserProvider, Contract, getAddress, hexlify, type Signer } from "ethers";
 import {
   DEAD,
   UNKNOWN,
@@ -55,22 +56,11 @@ const ACL_ABI = [
   "function delegateForUserDecryption(address delegate, address contractAddress, uint64 expirationDate)",
 ];
 
-declare global {
-  interface Window {
-    ethereum?: Eip1193Provider;
-  }
-}
-
-export function chainAvailable(address: string | undefined): string | null {
-  if (!address) return "No contract address configured (set VITE_PIT_ADDRESS or add ?pit=0x… to the URL).";
-  if (!window.ethereum) return "No browser wallet found. Install MetaMask (or similar) and switch to Sepolia.";
-  return null;
-}
-
 type Auth = { publicKey: string; privateKey: string; signature: string; start: number; days: number };
 
 export class SepoliaBackend implements Backend {
   readonly label: string;
+  readonly kind = "chain" as const;
   private signer!: Signer;
   private user!: string;
   private pit!: Contract;

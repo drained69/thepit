@@ -1,5 +1,6 @@
 // Duel mode on Sepolia: two players, one pit, sealed simultaneous orders. Each wallet decrypts only its
 // own side and what its own armies can see; nothing else about the rival is ever readable until the end.
+import "./env";
 import { BrowserProvider, Contract, getAddress, hexlify, type Signer } from "ethers";
 import {
   DEAD,
@@ -63,7 +64,7 @@ export type DuelState = {
 
 export class DuelBackend implements Backend {
   readonly label = "Duel on Sepolia (encrypted with Zama FHEVM)";
-  readonly kind = "duel";
+  readonly kind = "duel" as const;
   duel: DuelState | null = null;
   private signer!: Signer;
   private user!: string;
