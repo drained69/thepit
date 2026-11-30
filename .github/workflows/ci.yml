@@ -38,6 +38,7 @@ jobs:
   ui:
     name: UI end to end (Chromium, local FHEVM node)
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -59,3 +60,6 @@ jobs:
       - name: Play the UI end to end
         working-directory: frontend
         run: npm run test:ui
+      - name: Node log (on failure)
+        if: failure()
+        run: tail -n 80 node.log

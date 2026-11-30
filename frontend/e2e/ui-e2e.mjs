@@ -83,7 +83,14 @@ function failOnErrors(p) {
 
 async function main() {
   const browser = await chromium.launch();
+  try {
+    await play(browser);
+  } finally {
+    await browser.close(); // never leave the browser (and the process) running after a failure
+  }
+}
 
+async function play(browser) {
   // ---------------------------------------------------------------------------------------------
   console.log("\nSolo through the UI (wallet #2)");
   const solo = await player(browser, 2, "solo");
@@ -107,8 +114,11 @@ async function main() {
   for (let t = 0; t < 30; t++) {
     if (await p.locator("#over").isVisible()) break;
     const before = await turnOf(p);
+    // Both armies march out and leave the throne open, so the game reaches a proven result quickly.
     await p.keyboard.press("1");
-    await p.keyboard.press(t < 2 ? "ArrowUp" : " ");
+    await p.keyboard.press("ArrowUp");
+    await p.keyboard.press("2");
+    await p.keyboard.press(t % 2 ? "ArrowLeft" : "ArrowUp");
     await p.keyboard.press("Enter");
     await p.waitForFunction(
       (b) => {
@@ -122,10 +132,15 @@ async function main() {
     if (!scouted) {
       const btn = p.locator("#scoutBox button:not([disabled])").first();
       if (await btn.count()) {
+        const balanceBefore = await p.locator("#balance").textContent();
         await btn.click();
         // Wait for the scout's own result, as a player would (keys are ignored while it runs).
         const report = p.locator("#log li").filter({ hasText: /Scouts report|scouts found nothing/ });
         await report.first().waitFor({ timeout: 240_000 });
+        if (/Scouts report/.test((await report.first().textContent()) ?? ""))
+          await p.waitForFunction((b) => document.querySelector("#balance")?.textContent !== b, balanceBefore, {
+            timeout: 240_000,
+          });
         await idle(p);
         scouted = true;
         ok(
@@ -142,7 +157,7 @@ async function main() {
   ok(
     `board revealed: ${await p.locator(".unit.foe.revealed").count()} House armies and ${await p.locator(".throne.foe").count()} thrones shown`,
   );
-  await p.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/ui-solo.png` : "/dev/null" });
+  if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/ui-solo.png` });
   failOnErrors(solo);
 
   // ---------------------------------------------------------------------------------------------
@@ -219,7 +234,6 @@ async function main() {
   failOnErrors(A);
   failOnErrors(B);
 
-  await browser.close();
   console.log("\nUI end-to-end OK\n");
 }
 
