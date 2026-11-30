@@ -69,12 +69,14 @@ export class PracticeBackend implements Backend {
       { r, c, s: a },
       { r, c, s: b },
     ];
+    // Thrones anywhere in a 3x3 zone (rows 0..2; cols 0..2 West, 3..5 East).
     this.foeHq = [
-      { r: R(2), c: R(2) },
-      { r: R(2), c: 4 + R(2) },
+      { r: R(3), c: R(3) },
+      { r: R(3), c: 3 + R(3) },
     ];
     this.aggression = [difficulty + R(2), difficulty + R(2)];
-    this.foes = [0, 1, 2, 3].map((i) => ({ r: R(2), c: R(4) + (i < 2 ? 0 : 2), s: R(8) }));
+    // Foes 0 and 2 attack (strength 0..7, 0 = decoy); foes 1 and 3 guard their throne (strength 3..6).
+    this.foes = [0, 1, 2, 3].map((i) => ({ r: R(2), c: R(4) + (i < 2 ? 0 : 2), s: i % 2 ? 3 + R(4) : R(8) }));
     this.view = this.foes.map(() => ({ r: DEAD, c: DEAD }));
     this.turn = 0;
     this.staked = null;
@@ -90,11 +92,15 @@ export class PracticeBackend implements Backend {
     moveMine(this.mine[1], o1);
     this.foes.forEach((f, i) => {
       const alive = f.r < SIZE;
-      const chase = R(4) < this.aggression[i >> 1];
-      const nN = this.hq.r < f.r;
-      const nS = this.hq.r > f.r;
+      const guard = i % 2 === 1;
+      const roll = R(4);
+      // Attackers chase your throne (temper+1)/4 of the time; guards return home temper/4 of the time.
+      const chase = guard ? roll < this.aggression[i >> 1] : roll <= this.aggression[i >> 1];
+      const t = guard ? this.foeHq[i >> 1] : this.hq;
+      const nN = t.r < f.r;
+      const nS = t.r > f.r;
       const rowDone = !(nN || nS);
-      const toward = [nN, nS, rowDone && this.hq.c < f.c, rowDone && this.hq.c > f.c];
+      const toward = [nN, nS, rowDone && t.c < f.c, rowDone && t.c > f.c];
       const d = R(4);
       const wander = [d === 0 && f.r > 0, d === 1 && f.r < SIZE - 1, d === 2 && f.c > 0, d === 3 && f.c < SIZE - 1];
       const go = toward.map((t, k) => (chase ? t : wander[k]) && alive);
@@ -157,8 +163,10 @@ export class PracticeBackend implements Backend {
   async scout(foe: number): Promise<Snapshot> {
     const seen = this.view[foe].r !== DEAD;
     const ok = seen && this.balance >= SCOUT_PRICE;
-    if (ok) this.balance -= SCOUT_PRICE;
-    this.intel[foe] = ok ? { s: this.foes[foe].s, turn: this.turn } : null;
+    if (ok) {
+      this.balance -= SCOUT_PRICE;
+      this.intel[foe] = { s: this.foes[foe].s, turn: this.turn };
+    }
     return this.snapshot();
   }
 

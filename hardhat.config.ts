@@ -68,7 +68,8 @@ const config: HardhatUserConfig = {
     sepolia: {
       accounts: SEPOLIA_ACCOUNTS,
       chainId: 11155111,
-      url: `https://sepolia.infura.io/v3/${INFURA_API_KEY}`,
+      // Any Sepolia RPC: `npx hardhat vars set SEPOLIA_RPC_URL` overrides the Infura default.
+      url: vars.get("SEPOLIA_RPC_URL", `https://sepolia.infura.io/v3/${INFURA_API_KEY}`),
     },
   },
   paths: {

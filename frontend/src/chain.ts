@@ -33,7 +33,7 @@ const PIT_ABI = [
   "function resolve(uint256 gameId)",
   "function finish(uint256 gameId, bytes cleartexts, bytes proof)",
   "function placeStake(uint256 gameId, bytes32 amount, bytes proof)",
-  "function scout(uint256 gameId, uint8 foe)",
+  "function scout(uint256 gameId, bytes32 foe, bytes proof)",
   "function embers() view returns (address)",
   "function gameInfo(uint256 gameId) view returns (address player, uint8 turn, uint8 phase, uint8 outcome)",
   "function latestGameOf(address) view returns (uint256)",
@@ -41,7 +41,7 @@ const PIT_ABI = [
   "function viewHandles(uint256 gameId) view returns (bytes32[8])",
   "function statusHandles(uint256 gameId) view returns (bytes32[3])",
   "function revealHandles(uint256 gameId) view returns (bytes32[18])",
-  "function embersHandles(uint256 gameId) view returns (bool staked, bytes32 stake, bytes32[4] intel, uint8[4] intelTurn)",
+  "function embersHandles(uint256 gameId) view returns (bool staked, bytes32 stake, bytes32[4] intel, bytes32[4] intelTurn)",
 ];
 
 const EMBERS_ABI = [
@@ -245,8 +245,9 @@ export class SepoliaBackend implements Backend {
 
   async scout(foe: number, progress: Progress): Promise<Snapshot> {
     await this.ensureOperator(progress);
-    progress("Paying a scout (encrypted transfer)…");
-    await (await this.pit.scout(this.gameId, foe)).wait();
+    progress("Paying a scout (the foe you picked and the payment are both encrypted)…");
+    const enc = await this.fhe.createEncryptedInput(this.address, this.user).add8(foe).encrypt();
+    await (await this.pit.scout(this.gameId, hexlify(enc.handles[0]), hexlify(enc.inputProof))).wait();
     return this.snapshot(progress);
   }
 
@@ -283,7 +284,7 @@ export class SepoliaBackend implements Backend {
       this.pit.statusHandles(this.gameId),
       this.pit.embersHandles(this.gameId),
     ]);
-    const handles = [...mh, ...vh, ...eh.intel, ...(eh.staked ? [eh.stake] : [])] as string[];
+    const handles = [...mh, ...vh, ...eh.intel, ...eh.intelTurn, ...(eh.staked ? [eh.stake] : [])] as string[];
     progress(this.watching ? "Decrypting the view they shared with you…" : "Decrypting what only you can see…");
     const mine = await this.userDecrypt(
       handles.map((handle) => ({ handle, contractAddress: this.address })),
@@ -307,7 +308,7 @@ export class SepoliaBackend implements Backend {
       stake: eh.staked ? n(eh.stake) : null,
       intel: [0, 1, 2, 3].map((f) => {
         const s = n(eh.intel[f]);
-        return s === UNKNOWN ? null : { s, turn: Number(eh.intelTurn[f]) };
+        return s === UNKNOWN ? null : { s, turn: n(eh.intelTurn[f]) };
       }),
     };
   }

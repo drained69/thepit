@@ -227,20 +227,25 @@ describe("ThePit", function () {
     expect((await playerView(greedy)).mine.map((a) => a.s)).to.deep.eq([6, 6]);
   });
 
-  it("the House spawns inside its corners with legal strengths", async function () {
-    for (let i = 0; i < 4; i++) {
+  it("the House spawns in its 3x3 zones: thrones anywhere in them, real guards, legal strengths", async function () {
+    const cells = new Set<string>();
+    for (let i = 0; i < 8; i++) {
       const g = await godView(await start(5, 3, 6, 6));
-      expect(g.foeHq[0].r).to.be.within(0, 1);
-      expect(g.foeHq[0].c).to.be.within(0, 1);
-      expect(g.foeHq[1].r).to.be.within(0, 1);
-      expect(g.foeHq[1].c).to.be.within(4, 5);
+      expect(g.foeHq[0].r).to.be.within(0, 2);
+      expect(g.foeHq[0].c).to.be.within(0, 2);
+      expect(g.foeHq[1].r).to.be.within(0, 2);
+      expect(g.foeHq[1].c).to.be.within(3, 5);
+      cells.add(`${g.foeHq[0].r},${g.foeHq[0].c}`);
       g.foes.forEach((f, i) => {
         expect(f.r).to.be.within(0, 1);
         expect(f.c).to.be.within(i < 2 ? 0 : 2, i < 2 ? 3 : 5);
-        expect(f.s).to.be.within(0, 7);
+        if (i % 2 === 1) expect(f.s, "guards are always real").to.be.within(3, 6);
+        else expect(f.s).to.be.within(0, 7);
       });
       g.aggression.forEach((a) => expect(a).to.be.within(1, 2));
     }
+    // With 9 possible cells, 8 games should not all land in the old 2x2 corner.
+    expect([...cells].some((c) => c.includes("2"))).to.eq(true);
   });
 
   it("nobody but the contract can read the House: not the player, not a stranger", async function () {
@@ -403,6 +408,11 @@ describe("ThePit", function () {
     recordHCU("placeStake", await tx.wait());
   }
 
+  async function scoutFoe(id: number, foe: number) {
+    const enc = await fhevm.createEncryptedInput(pitAddress, player.address).add8(foe).encrypt();
+    return pit.connect(player).scout(id, enc.handles[0], enc.inputProof);
+  }
+
   async function stakeOf(id: number) {
     const e = await pit.embersHandles(id);
     return Number(await fhevm.userDecryptEuint(FhevmType.euint64, e.stake, pitAddress, player));
@@ -482,9 +492,13 @@ describe("ThePit", function () {
       Number(
         await fhevm.userDecryptEuint(FhevmType.euint8, (await pit.embersHandles(id)).intel[f], pitAddress, player),
       );
+    const intelTurn = async (f: number) =>
+      Number(
+        await fhevm.userDecryptEuint(FhevmType.euint8, (await pit.embersHandles(id)).intelTurn[f], pitAddress, player),
+      );
 
     // Before anything is in sight: scouting costs nothing and reveals nothing.
-    let tx = await pit.connect(player).scout(id, 0);
+    let tx = await scoutFoe(id, 0);
     recordHCU("scout", await tx.wait());
     expect(await intel(0)).to.eq(255);
     expect(await balanceOf(player)).to.eq(100);
@@ -500,19 +514,37 @@ describe("ThePit", function () {
     }
     if (target < 0) this.skip(); // random game never met a foe; extremely unlikely
 
-    tx = await pit.connect(player).scout(id, target);
+    tx = await scoutFoe(id, target);
     recordHCU("scout", await tx.wait());
     const truth = (await godView(id)).foes[target].s;
     expect(await intel(target)).to.eq(truth);
+    expect(await intelTurn(target)).to.eq(Number((await pit.gameInfo(id)).turn));
     expect(await balanceOf(player)).to.eq(95);
-    expect((await pit.embersHandles(id)).intelTurn[target]).to.eq((await pit.gameInfo(id)).turn);
-    await expect(pit.connect(player).scout(id, 4)).to.be.revertedWithCustomError(pit, "BadFoe");
+    // The other foes' intel is untouched, and an out-of-range pick scouts nothing and costs nothing.
+    for (const f of [0, 1, 2, 3].filter((f) => f !== target)) expect(await intel(f)).to.eq(255);
+    await (await scoutFoe(id, 9)).wait();
+    expect(await balanceOf(player)).to.eq(95);
+    expect(await intel(target)).to.eq(truth);
+  });
+
+  it("scout: the chosen foe is encrypted on-chain, and nobody else can read the intel", async function () {
+    await fund();
+    const id = await start(3, 1, 6, 6);
+    const tx = await scoutFoe(id, 2);
+    const receipt = await tx.wait();
+    // The calldata carries only an encrypted handle, never the plain index.
+    const parsed = pit.interface.parseTransaction({ data: tx.data });
+    expect(parsed!.args[1]).to.match(/^0x[0-9a-f]{64}$/);
+    const ev = receipt!.logs.map((l) => pit.interface.parseLog(l)).find((e) => e?.name === "Scouted");
+    expect(ev!.args.length).to.eq(2); // gameId and turn only
+    const h = (await pit.embersHandles(id)).intel[2];
+    await expect(fhevm.userDecryptEuint(FhevmType.euint8, h, pitAddress, stranger)).to.be.rejected;
   });
 
   it("scout without approving the pit as operator reverts", async function () {
     await (await embers.connect(player).claim()).wait();
     const id = await start(5, 2, 6, 6);
-    await expect(pit.connect(player).scout(id, 0)).to.be.revertedWithCustomError(embers, "ERC7984UnauthorizedSpender");
+    await expect(scoutFoe(id, 0)).to.be.revertedWithCustomError(embers, "ERC7984UnauthorizedSpender");
   });
 
   // -----------------------------------------------------------------------------------------------

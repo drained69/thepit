@@ -80,7 +80,7 @@ contract ThePit is ZamaEthereumConfig {
         bool staked;
         euint64 stake;
         euint8[4] intel;
-        uint8[4] intelTurn;
+        euint8[4] intelTurn; // encrypted: when you scouted is your secret too
         uint8 difficulty;
     }
 
@@ -121,7 +121,7 @@ contract ThePit is ZamaEthereumConfig {
     event TurnResolved(uint256 indexed gameId, uint8 turn);
     event GameOver(uint256 indexed gameId, address indexed player, Outcome outcome, uint8 turn, uint8 difficulty);
     event Staked(uint256 indexed gameId);
-    event Scouted(uint256 indexed gameId, uint8 foe, uint8 turn);
+    event Scouted(uint256 indexed gameId, uint8 turn); // which foe stays encrypted
     event PaidOut(uint256 indexed gameId, uint64 multiplier);
 
     error NotPlayer();
@@ -129,7 +129,6 @@ contract ThePit is ZamaEthereumConfig {
     error NotOver();
     error UnknownGame();
     error AlreadyStaked();
-    error BadFoe();
     error BadDifficulty();
 
     constructor(IERC7984 embers_) {
@@ -191,15 +190,17 @@ contract ThePit is ZamaEthereumConfig {
     ///      Tuned with scripts/balance.mjs: a blind scripted raider wins ~40-65%, turtling never wins.
     function _setupHouse(Game storage g) private {
         for (uint8 w = 0; w < 2; ++w) {
-            g.foeHqR[w] = FHE.randEuint8(2); // rows 0..1
-            g.foeHqC[w] = FHE.add(FHE.randEuint8(2), w == 0 ? 0 : 4); // cols 0..1 or 4..5
-            // Chases your throne aggression/4 of the time: Easy 0-1, Normal 1-2, Hard 2-3.
+            // Anywhere in a 3x3 zone: rows 0..2, cols 0..2 (West) or 3..5 (East).
+            g.foeHqR[w] = FHE.rem(FHE.randEuint8(), 3);
+            g.foeHqC[w] = FHE.add(FHE.rem(FHE.randEuint8(), 3), w == 0 ? 0 : 3);
+            // Temper: Easy 0-1, Normal 1-2, Hard 2-3. The attacker chases your throne (temper+1)/4 of the
+            // time; the guard returns to its own throne temper/4 of the time.
             g.aggression[w] = FHE.add(FHE.randEuint8(2), g.difficulty);
             // Distinct "false" handles per flag (a trivial asEbool(false) would be one shared handle,
             // and the three status flags must be separate handles for the public decryption proof).
             g.down[w] = FHE.eq(g.foeHqR[w], DEAD);
-            _spawnFoe(g.foes[w * 2], w);
-            _spawnFoe(g.foes[w * 2 + 1], w);
+            _spawnFoe(g.foes[w * 2], w, false); // attacker
+            _spawnFoe(g.foes[w * 2 + 1], w, true); // guard
         }
         g.lost = FHE.eq(g.hqR, DEAD);
 
@@ -209,13 +210,15 @@ contract ThePit is ZamaEthereumConfig {
             g.viewR[i] = unseen;
             g.viewC[i] = unseen;
             g.intel[i] = unknown;
+            g.intelTurn[i] = unseen;
         }
     }
 
-    function _spawnFoe(Army storage f, uint8 w) private {
+    /// @dev Attackers have strength 0..7 (0 = a warlord decoy); guards are always real, 3..6.
+    function _spawnFoe(Army storage f, uint8 w, bool guard) private {
         f.r = FHE.randEuint8(2); // rows 0..1
         f.c = FHE.add(FHE.randEuint8(4), w == 0 ? 0 : 2); // cols 0..3 or 2..5
-        f.s = FHE.randEuint8(8); // strength 0..7
+        f.s = guard ? FHE.add(FHE.randEuint8(4), 3) : FHE.randEuint8(8);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -240,24 +243,36 @@ contract ThePit is ZamaEthereumConfig {
         emit Staked(gameId);
     }
 
-    /// @notice Pay SCOUT_PRICE embers to learn the true strength of foe `foe`, as it is right now.
-    ///         You are only charged if that foe is currently in sight; otherwise (or if you cannot pay)
-    ///         the intel reads UNKNOWN. Payment, check and reveal all happen under encryption.
-    function scout(uint256 gameId, uint8 foe) external onlyPlayer(gameId) {
+    /// @notice Pay SCOUT_PRICE embers to learn the true strength of one foe, as it is right now.
+    ///         Which foe you scout is itself encrypted, so nobody learns where your attention is.
+    ///         You are only charged if that foe is currently in sight and you can pay; otherwise nothing
+    ///         changes. Choice, payment, check and reveal all happen under encryption.
+    /// @param foe encrypted foe index 0..3 (anything else scouts nothing and costs nothing)
+    function scout(uint256 gameId, externalEuint8 foe, bytes calldata proof) external onlyPlayer(gameId) {
         Game storage g = _games[gameId];
         if (g.phase != Phase.Orders) revert WrongPhase();
-        if (foe >= FOES) revert BadFoe();
+        euint8 pick = FHE.fromExternal(foe, proof);
 
-        ebool seen = FHE.ne(g.viewR[foe], DEAD);
-        euint64 price = FHE.select(seen, FHE.asEuint64(SCOUT_PRICE), FHE.asEuint64(0));
+        ebool[4] memory chosen;
+        ebool target = FHE.asEbool(false);
+        for (uint8 i = 0; i < FOES; ++i) {
+            chosen[i] = FHE.eq(pick, i);
+            target = FHE.or(target, FHE.and(chosen[i], FHE.ne(g.viewR[i], DEAD)));
+        }
+        euint64 price = FHE.select(target, FHE.asEuint64(SCOUT_PRICE), FHE.asEuint64(0));
         FHE.allowTransient(price, address(embers));
         euint64 paid = embers.confidentialTransferFrom(msg.sender, address(this), price);
-        ebool ok = FHE.and(seen, FHE.eq(paid, SCOUT_PRICE));
+        ebool ok = FHE.and(target, FHE.eq(paid, SCOUT_PRICE));
 
-        g.intel[foe] = FHE.select(ok, g.foes[foe].s, FHE.asEuint8(UNKNOWN));
-        g.intelTurn[foe] = g.turn;
-        _own(g.intel[foe], msg.sender);
-        emit Scouted(gameId, foe, g.turn);
+        euint8 now_ = FHE.asEuint8(g.turn);
+        for (uint8 i = 0; i < FOES; ++i) {
+            ebool hit = FHE.and(chosen[i], ok);
+            g.intel[i] = FHE.select(hit, g.foes[i].s, g.intel[i]);
+            g.intelTurn[i] = FHE.select(hit, now_, g.intelTurn[i]);
+            _own(g.intel[i], msg.sender);
+            _own(g.intelTurn[i], msg.sender);
+        }
+        emit Scouted(gameId, g.turn);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -466,18 +481,18 @@ contract ThePit is ZamaEthereumConfig {
         }
     }
 
-    /// @notice Your encrypted stake (bytes32(0) if none) and scouting intel [s0..s3] with the turn
-    ///         each was bought. Intel UNKNOWN (255) means not scouted or not visible at the time.
+    /// @notice Your encrypted stake (bytes32(0) if none) and scouting intel [s0..s3] with the encrypted
+    ///         turn each was bought. Intel UNKNOWN (255) means never scouted.
     function embersHandles(
         uint256 gameId
-    ) external view returns (bool staked, bytes32 stake, bytes32[4] memory intel, uint8[4] memory intelTurn) {
+    ) external view returns (bool staked, bytes32 stake, bytes32[4] memory intel, bytes32[4] memory intelTurn) {
         Game storage g = _games[gameId];
         staked = g.staked;
         stake = FHE.toBytes32(g.stake);
         for (uint8 i = 0; i < FOES; ++i) {
             intel[i] = FHE.toBytes32(g.intel[i]);
+            intelTurn[i] = FHE.toBytes32(g.intelTurn[i]);
         }
-        intelTurn = g.intelTurn;
     }
 
     /// @notice Public flags [lost, throne0Down, throne1Down]. Anyone can decrypt these.
@@ -523,9 +538,12 @@ contract ThePit is ZamaEthereumConfig {
     function _moveFoe(Game storage g, uint8 i) private {
         Army storage a = g.foes[i];
         ebool alive = FHE.lt(a.r, SIZE);
-        ebool chase = FHE.lt(FHE.randEuint8(4), g.aggression[i / 2]);
+        bool guard = i % 2 == 1;
+        euint8 roll = FHE.randEuint8(4);
+        // Attackers chase your throne (temper+1)/4 of the time; guards return home temper/4 of the time.
+        ebool chase = guard ? FHE.lt(roll, g.aggression[i / 2]) : FHE.le(roll, g.aggression[i / 2]);
 
-        ebool[4] memory toward = _chaseStep(a, g.hqR, g.hqC);
+        ebool[4] memory toward = guard ? _chaseStep(a, g.foeHqR[i / 2], g.foeHqC[i / 2]) : _chaseStep(a, g.hqR, g.hqC);
         ebool[4] memory wander = _randomStep(a);
         ebool[4] memory go;
         for (uint8 d = 0; d < 4; ++d) {
@@ -650,6 +668,7 @@ contract ThePit is ZamaEthereumConfig {
             _own(g.viewR[i], p);
             _own(g.viewC[i], p);
             _own(g.intel[i], p);
+            _own(g.intelTurn[i], p);
         }
         for (uint8 w = 0; w < 2; ++w) {
             FHE.allowThis(g.foeHqR[w]);

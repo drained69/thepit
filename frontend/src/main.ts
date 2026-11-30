@@ -69,7 +69,8 @@ const foeName = (i: number) => (isDuel() ? "Rival" : WARLORD[i >> 1]);
 
 const cellName = (p: Cell) => `${"ABCDEF"[p.c]}${p.r + 1}`;
 const alive = (p: Cell) => p.r < SIZE;
-const inZone = (r: number, c: number) => r <= 1 && (c <= 1 || c >= 4);
+/** The warlords' throne zones: the top three rows, West = left half, East = right half. */
+const inZone = (r: number, _c: number) => r <= 2;
 const near = (a: Cell, b: Cell) => Math.abs(a.r - b.r) <= 1 && Math.abs(a.c - b.c) <= 1;
 
 function log(text: string, kind: "" | "good" | "bad" | "gold" = "") {
@@ -347,7 +348,7 @@ function render() {
     state.phase === "setup"
       ? INVITE
         ? `Throne at ${cellName(state.hq)}. You are joining duel #${INVITE}: your half is the top three rows.`
-        : `Throne at ${cellName(state.hq)}. Warlord thrones hide in the dashed corners.`
+        : `Throne at ${cellName(state.hq)}. Each warlord's throne hides in its dashed 3×3 zone, with a guard nearby.`
       : state.phase === "playing"
         ? "You only see the cells next to your armies. Everything else is ciphertext."
         : state.phase === "watching"

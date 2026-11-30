@@ -9,6 +9,10 @@ const P = {
   FOE_ROWS: +(process.env.FOE_ROWS ?? 2),
   BUDGET: +(process.env.BUDGET ?? 12),
   AGG_BASE: +(process.env.AGG_BASE ?? 1),
+  // v2 rules (default): thrones anywhere in a 3x3 zone, each warlord's second army guards its throne.
+  V2: (process.env.V2 ?? "1") === "1",
+  ATT_BONUS: +(process.env.ATT_BONUS ?? 1), // attackers chase (aggression + bonus) / 4 of the time
+  GUARD_MIN: +(process.env.GUARD_MIN ?? 3), // guards have strength GUARD_MIN..GUARD_MIN+3
 };
 const R = (n) => Math.floor(Math.random() * n);
 
@@ -49,12 +53,21 @@ function play(strategy) {
       { r: hq.r, c: hq.c, s: s0 },
       { r: hq.r, c: hq.c, s: s1 },
     ],
-    foeHq: [
-      { r: R(2), c: R(2) },
-      { r: R(2), c: 4 + R(2) },
-    ],
+    foeHq: P.V2
+      ? [
+          { r: R(3), c: R(3) },
+          { r: R(3), c: 3 + R(3) },
+        ]
+      : [
+          { r: R(2), c: R(2) },
+          { r: R(2), c: 4 + R(2) },
+        ],
     aggr: [P.AGG_BASE + R(2), P.AGG_BASE + R(2)],
-    foes: [0, 1, 2, 3].map((i) => ({ r: R(P.FOE_ROWS), c: R(4) + (i < 2 ? 0 : 2), s: R(P.FOE_STR) })),
+    foes: [0, 1, 2, 3].map((i) => ({
+      r: R(P.FOE_ROWS),
+      c: R(4) + (i < 2 ? 0 : 2),
+      s: P.V2 && i % 2 === 1 ? P.GUARD_MIN + R(4) : R(P.FOE_STR),
+    })),
     lost: false,
     down: [false, false],
     mem: { searched: new Set() },
@@ -64,9 +77,10 @@ function play(strategy) {
     step(g.mine[0], o[0]);
     step(g.mine[1], o[1]);
     g.foes.forEach((f, i) => {
-      const chase = R(4) < g.aggr[i >> 1];
+      const guarding = P.V2 && i % 2 === 1;
+      const chase = R(4) < g.aggr[i >> 1] + (P.V2 && !guarding ? P.ATT_BONUS : 0);
       if (f.r >= SIZE) return;
-      if (chase) step(f, toward(f, g.hq));
+      if (chase) step(f, toward(f, guarding ? g.foeHq[i >> 1] : g.hq));
       else {
         const d = R(4);
         step(f, [1, 2, 3, 4][d]);
@@ -84,17 +98,19 @@ function play(strategy) {
   return ["survived", P.MAX_TURNS];
 }
 
-// A fair player: knows only its own state and the throne zones (top-left / top-right 2x2), not exact cells.
-const zoneCells = [
-  [0, 0],
-  [0, 1],
-  [1, 1],
-  [1, 0],
-  [0, 5],
-  [0, 4],
-  [1, 4],
-  [1, 5],
-].map(([r, c]) => ({ r, c }));
+// A fair player: knows only its own state and the throne zones, not exact cells. It sweeps each zone.
+const zoneCells = (
+  P.V2
+    ? [
+        [0, 0], [0, 1], [0, 2], [1, 2], [1, 1], [1, 0], [2, 0], [2, 1], [2, 2],
+        [0, 5], [0, 4], [0, 3], [1, 3], [1, 4], [1, 5], [2, 5], [2, 4], [2, 3],
+      ]
+    : [
+        [0, 0], [0, 1], [1, 1], [1, 0],
+        [0, 5], [0, 4], [1, 4], [1, 5],
+      ]
+).map(([r, c]) => ({ r, c }));
+const ZONE = zoneCells.length / 2;
 function raider(splitRaid, splitGuard) {
   return {
     split: [splitRaid, splitGuard],
@@ -102,8 +118,8 @@ function raider(splitRaid, splitGuard) {
       const a = g.mine[0];
       // visit each zone cell in order; skip zones already captured
       let target = null;
-      for (let i = 0; i < 8; i++) {
-        const w = i < 4 ? 0 : 1;
+      for (let i = 0; i < zoneCells.length; i++) {
+        const w = i < ZONE ? 0 : 1;
         if (g.down[w] || g.mem.searched.has(i)) continue;
         if (a.r === zoneCells[i].r && a.c === zoneCells[i].c) {
           g.mem.searched.add(i);

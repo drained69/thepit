@@ -23,8 +23,8 @@ There are two ways to play:
 - **Duel (player vs player):** two people who don't trust each other or anyone else. Each seals encrypted orders every
   turn, and the contract resolves both at once. There is no game server and no referee, and neither player can read the
   other's side, not even the developer. Fog of war between strangers used to need a trusted server; FHE replaces it.
-- **Solo (against the House):** two encrypted warlords with encrypted randomness, plus scouting, difficulty levels and
-  an on-chain Hall of Fame.
+- **Solo (against the House):** two encrypted warlords with encrypted randomness, each hiding its throne somewhere in a
+  3×3 zone and keeping a guard at home, plus scouting, difficulty levels and an on-chain Hall of Fame.
 
 ## For judges
 
@@ -217,15 +217,17 @@ The mock suite contains:
 - **A gas check.** Every transaction must stay under the 16,777,216 per-transaction gas cap (EIP-7825).
 
 The balance simulator (`scripts/balance.mjs`, with `AGG_BASE=0|1|2` for the difficulty) mirrors the contract. Over
-20,000 games per row, a blind scripted raider (no vision, no scouting) does this:
+20,000 games per row, a blind scripted raider that sweeps every cell of both 3×3 throne zones (no vision, no scouting)
+does this:
 
 | Difficulty | Raid 12 + decoy | Raid 8 + guard 4 | Raid 6 + guard 6 | Turtle at home |
 | ---------- | --------------- | ---------------- | ---------------- | -------------- |
-| Easy       | 70% win         | 75% win          | 68% win          | never wins     |
-| Normal     | 42% win         | 61% win          | 65% win          | never wins     |
-| Hard       | 17% win         | 37% win          | 46% win          | never wins     |
+| Easy       | 46% win         | 57% win          | 55% win          | never wins     |
+| Normal     | 25% win         | 43% win          | 43% win          | never wins     |
+| Hard       | 12% win         | 27% win          | 28% win          | never wins     |
 
-A player who uses vision, ghosts and scouting should do better.
+Each warlord keeps one real army (strength 3–6) home as a guard, so sweeping its zone means fighting through it. A
+player who uses vision, the fading "last seen" marks and scouting should do better.
 
 ## Repository
 

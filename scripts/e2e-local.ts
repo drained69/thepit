@@ -124,10 +124,13 @@ async function main() {
       const vh: string[] = await pit(alice).viewHandles(gid);
       for (let f = 0; f < 4 && !scouted; f++) {
         if ((await u8(vh[f * 2], pitAddr, alice)) !== 31) {
-          await (await pit(alice).scout(gid, f)).wait();
+          const pick = await fhevm.createEncryptedInput(pitAddr, alice.address).add8(f).encrypt();
+          await (await pit(alice).scout(gid, hexlify(pick.handles[0]), hexlify(pick.inputProof))).wait();
           const intel = (await pit(alice).embersHandles(gid)).intel[f];
           const s = await u8(intel, pitAddr, alice);
           assert(s >= 0 && s <= 7, "scouted strength in 0..7");
+          const when = await u8((await pit(alice).embersHandles(gid)).intelTurn[f], pitAddr, alice);
+          assert(when === turns, "encrypted intel turn decrypts to this turn");
           ok(`turn ${turns}: foe ${f} in sight, scouted strength ${s} for 5 embers`);
           scouted = true;
         }
