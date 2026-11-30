@@ -33,6 +33,7 @@ const DUEL_ABI = [
   "function finish(uint256 duelId, bytes cleartexts, bytes proof)",
   "function embers() view returns (address)",
   "function latestDuelOf(address) view returns (uint256)",
+  "function duelCount() view returns (uint256)",
   "function recordOf(address) view returns (uint32 wins, uint32 losses, uint32 draws)",
   "function duelInfo(uint256 duelId) view returns (address[2] players, uint8 turn, uint8 status, uint8 outcome, uint8 reason, uint64 deadline, bool[2] committed, bool[2] staked)",
   "function sideHandles(uint256 duelId, uint8 side) view returns (bytes32[8])",
@@ -218,6 +219,17 @@ export class DuelBackend implements Backend {
       payout: staked ? after - before : undefined,
       proof: "kms",
     };
+  }
+
+  /** Recent duels still waiting for a rival (newest first), excluding your own. */
+  async openDuels(scan = 30): Promise<{ id: number; creator: string }[]> {
+    const count = Number(await this.arena.duelCount());
+    const ids = Array.from({ length: Math.min(scan, count) }, (_, k) => count - k);
+    const infos = await Promise.all(ids.map((id) => this.arena.duelInfo(id)));
+    return ids
+      .map((id, k) => ({ id, creator: getAddress(infos[k].players[0]), status: Number(infos[k].status) }))
+      .filter((d) => d.status === STATUS.Open && d.creator !== this.user)
+      .map(({ id, creator }) => ({ id, creator }));
   }
 
   async hall(): Promise<Hall> {

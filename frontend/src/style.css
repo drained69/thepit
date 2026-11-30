@@ -632,3 +632,15 @@ input:focus-visible,
 .duel-line {
   margin: 0;
 }
+
+.lobby {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+.lobby a {
+  color: var(--ember-2);
+}

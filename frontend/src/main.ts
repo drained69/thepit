@@ -637,6 +637,42 @@ if (INVITE) {
   log(`You were invited to duel #${INVITE}. Hide your throne in the top half, then press Join.`, "gold");
 }
 if (import.meta.env.VITE_PRACTICE_ONLY === "1") duelBtn.hidden = true;
+$("lobbyBtn").onclick = async () => {
+  if (duelWhy) {
+    log(duelWhy, "bad");
+    return;
+  }
+  const list = $("lobbyList");
+  const found = await run(async () => {
+    busy("Loading wallet support…");
+    const { DuelBackend } = await import("./duel");
+    const b = new DuelBackend(ARENA_ADDRESS!);
+    await b.connect(busy);
+    busy("Looking for open duels…");
+    return b.openDuels();
+  });
+  if (!found) return;
+  list.innerHTML = "";
+  if (!found.length) {
+    const li = document.createElement("li");
+    li.className = "muted small";
+    li.textContent = "No open duels right now. Open one with “Duel a rival” and share the link.";
+    list.append(li);
+    return;
+  }
+  for (const d of found) {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    const u = new URL(location.href);
+    u.searchParams.set("duel", String(d.id));
+    u.searchParams.set("arena", ARENA_ADDRESS!);
+    a.href = u.toString();
+    a.textContent = `Duel #${d.id}`;
+    li.append(a, document.createTextNode(` · opened by ${d.creator.slice(0, 6)}…${d.creator.slice(-4)}`));
+    list.append(li);
+  }
+};
+if (import.meta.env.VITE_PRACTICE_ONLY === "1") $("lobby").hidden = true;
 duelBtn.onclick = async () => {
   if (state.backend) return;
   busy("Loading wallet support…");

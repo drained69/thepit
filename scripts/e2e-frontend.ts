@@ -4,90 +4,11 @@
 // result handling) is the shipped frontend code.
 //   npx hardhat node   |   npx hardhat deploy --network localhost
 //   npx hardhat run scripts/e2e-frontend.ts --network localhost
-import { Contract, getAddress } from "ethers";
+import { Contract } from "ethers";
 import { deployments, ethers, fhevm } from "hardhat";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { resolve } from "node:path";
 import type { Cell, Snapshot } from "../frontend/src/types";
 
-const nodeRequire = createRequire(__filename);
-
-// Just the parts of the frontend clients this script drives (kept local so the Node type-check does not
-// pull in the browser-only Zama SDK typings).
-type Progress = (m: string) => void;
-type Reveal = { outcome: string; payout?: number; foeHq: Cell[] };
-interface Client {
-  start(hq: Cell, s0: number, s1: number, difficulty: 0 | 1 | 2, p: Progress): Promise<Snapshot>;
-  stake(amount: number, p: Progress): Promise<Snapshot>;
-  play(o0: 0 | 1 | 2 | 3 | 4, o1: 0 | 1 | 2 | 3 | 4, p: Progress): Promise<Snapshot>;
-  finish(p: Progress): Promise<Reveal>;
-  wallet(p: Progress): Promise<{ balance: number; claimed: boolean }>;
-  hall(p?: Progress): Promise<{ mine: { victories: number; defeats: number } }>;
-}
-interface DuelClient extends Client {
-  duel: { id: number; side: number } | null;
-  ended: boolean;
-  inviteLink(): string;
-}
-interface SoloClient extends Client {
-  resume(p: Progress): Promise<Snapshot | null>;
-  delegate(friend: string, p: Progress): Promise<void>;
-}
-type Frontend = {
-  DuelBackend: new (address: string, invite?: number) => DuelClient;
-  SepoliaBackend: new (address: string, watching?: string) => SoloClient;
-};
-
-(globalThis as { location?: unknown }).location = { href: "http://localhost:5173/" };
-
-const abi = (n: string) => JSON.parse(readFileSync(`artifacts/contracts/${n}.sol/${n}.json`, "utf8")).abi;
-let step = 0;
-const ok = (m: string) => console.log(`  ${String(++step).padStart(2)}. ${m}`);
-const quiet = () => {};
-function assert(c: unknown, m: string): asserts c {
-  if (!c) throw new Error(`FAILED: ${m}`);
-}
-
-async function wire(
-  b: object,
-  signer: Awaited<ReturnType<typeof ethers.getSigners>>[number],
-  main: string,
-  mainAbi: string,
-  field: string,
-) {
-  const emb = (await deployments.get("Embers")).address;
-  const cfg = await fhevm.getCoprocessorConfig(main);
-  Object.assign(b, {
-    signer,
-    user: getAddress(signer.address),
-    [field]: new Contract(main, abi(mainAbi), signer),
-    embers: new Contract(emb, abi("Embers"), signer),
-    embersAddress: getAddress(emb),
-    fhe: fhevm,
-    sdk: { SepoliaConfig: { aclContractAddress: cfg.ACLAddress } },
-  });
-}
-
-/** Bundle the shipped frontend clients (ES modules) to CommonJS so this Hardhat script can load them. */
-function loadFrontend(): Frontend {
-  const esbuild = nodeRequire(nodeRequire.resolve("esbuild", { paths: ["frontend"] }));
-  const out = "cache/e2e-frontend.cjs";
-  esbuild.buildSync({
-    stdin: {
-      contents: 'export * from "./src/duel"; export * from "./src/chain";',
-      resolveDir: "frontend",
-      loader: "ts",
-    },
-    bundle: true,
-    platform: "node",
-    format: "cjs",
-    external: ["ethers", "@zama-fhe/relayer-sdk/web"],
-    outfile: out,
-    logLevel: "error",
-  });
-  return nodeRequire(resolve(out)) as Frontend;
-}
+import { abi, assert, loadFrontend, ok, quiet, wire } from "./lib/e2e";
 
 async function main() {
   await fhevm.initializeCLIApi();
