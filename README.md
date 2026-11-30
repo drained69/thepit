@@ -19,6 +19,30 @@ There are two ways to play:
 - **Solo (against the House):** two encrypted warlords with encrypted randomness, plus scouting, difficulty levels and
   an on-chain Hall of Fame.
 
+## For judges
+
+**Try it in this order:**
+
+1. **No wallet, about a minute.** Open the site, press **Practice (no wallet)** and play a few turns. The rules dialog
+   opens on your first visit.
+2. **Solo on Sepolia.** Press **Play on Sepolia**. Each turn is two transactions (about a minute), and you sign one
+   message per session so your own armies can be decrypted for you.
+3. **Duel.** Press **Duel a rival (Sepolia)**, copy the invite link and open it in a second browser profile with another
+   wallet. Each turn is one transaction per player.
+
+**How ThePit maps to the judging criteria:**
+
+| Criterion              | ThePit                                                                                                                                                                                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Confidentiality**    | The game cannot exist without it. Every position, strength, order, wager and warlord decision is a ciphertext. Vision is computed under FHE and released only to its owner through the ACL. Two strangers can play fog of war with no server and no referee. |
+| **Game Design & Fun**  | Simultaneous sealed orders, decoys that look exactly like real armies, bluffing, sealed wagers, scouting as a paid gamble, three difficulty levels, a Hall of Fame. The difficulty curve was tuned on 20,000 simulated games per setting.                    |
+| **Playability & UX**   | A browser board with keyboard controls, fading "last seen" marks, a chronicle of every turn, and a reveal of the whole map at the end. Duels need one transaction per player per turn; stalling forfeits after 15 minutes.                                   |
+| **Ease of Onboarding** | Practice with no wallet, a first-visit rules dialog, free embers from a faucet (claimed automatically on your first stake), and invite links for duels.                                                                                                      |
+
+**What is checked, and how:** 29 contract tests on Zama's mock, including differential tests of every encrypted turn
+against plain rules. End-to-end scripts run real games over JSON-RPC and drive the shipped frontend clients. CI runs on
+every push. See "Check it without trusting the UI" below.
+
 ## Duel mode: fog of war with no trusted server
 
 `contracts/ThePitDuel.sol`. The creator hides a throne in the bottom half and shares an invite link (`?duel=ID`); the

@@ -1,77 +1,151 @@
 # Submitting ThePit to Zama Season 5: Confidential Gaming
 
-Deadline: **December 14, 2026**. Rewards: 5,000 cUSDT shared by 3 winners. Games must run on **Sepolia**.
+## The rules
 
-These rules come from Zama's announcement and other entrants' READMEs. Re-read the
-[official post](https://www.zama.org/post/zama-developer-program-mainnet-season-5-confidential-gaming) and the form
-before you submit, in case anything changed.
+These come from Zama's
+[Season 5 post](https://www.zama.org/post/zama-developer-program-mainnet-season-5-confidential-gaming) as quoted by
+other entrants. Re-read the post and the form before you submit, in case anything changed.
 
-## Checklist
+|               |                                                                                                                                                                  |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deadline      | **December 14, 2026, 23:59 AoE** (Anywhere on Earth, UTC−12)                                                                                                     |
+| Network       | Sepolia testnet                                                                                                                                                  |
+| Submit at     | https://forms.zama.org/zama-developer-program-mainnet-season-5-confidential-gaming                                                                               |
+| Form asks for | the contract address and the GitHub repo                                                                                                                         |
+| Also required | a working demo on a website, a 3-minute video pitch by a real person (AI video or voice is not considered), and a thread or article on X introducing the project |
+| Judged on     | Confidentiality · Game Design & Fun · Playability & UX · Ease of Onboarding                                                                                      |
+| Process       | a Zama committee picks a top 10, then a community vote on those 10                                                                                               |
+| Prizes        | 5,000 cUSDT: 2,500 / 1,500 / 1,000                                                                                                                               |
+| Key dates     | community vote opens Dec 1 · deadline Dec 14 · winners Dec 18–31                                                                                                 |
 
-- [ ] **Deploy to Sepolia.** You need a wallet with Sepolia ETH; 0.3 ETH covers the deploy and many turns.
-      `bash     npx hardhat vars set MNEMONIC     npx hardhat vars set INFURA_API_KEY     npx hardhat deploy --network sepolia     `
-      Write down the three printed addresses: `Embers contract`, `ThePit contract` and `ThePitDuel contract`.
-- [ ] **Verify the source on Etherscan**. Optional, but judges like it:
-      `bash     npx hardhat vars set ETHERSCAN_API_KEY     npx hardhat verify --network sepolia <EMBERS_ADDRESS> <YOUR_DEPLOYER_ADDRESS>     npx hardhat verify --network sepolia <THEPIT_ADDRESS> <EMBERS_ADDRESS>     npx hardhat verify --network sepolia <THEPITDUEL_ADDRESS> <EMBERS_ADDRESS>     `
-- [ ] **Run the live smoke tests**: `npx hardhat test test/ThePitSepolia.ts --network sepolia`, then
-      `npx hardhat test test/ThePitDuelSepolia.ts --network sepolia`. The duel test plays as the first two accounts of
-      your mnemonic, so send some Sepolia ETH to the second account too.
-- [ ] **Play one full game in the browser** on Sepolia: `cd frontend && VITE_PIT_ADDRESS=<THEPIT_ADDRESS> npm run dev`.
-      Try a stake, a scout and "Let a friend watch" with a second wallet.
-- [ ] **Host the frontend**. GitHub Pages works:
-  1. In the repo, go to Settings → Pages → Source and choose **GitHub Actions**.
-  2. Go to Settings → Secrets and variables → Actions → **Variables** and add `PIT_ADDRESS` = your ThePit address.
-  3. Go to Actions → **Deploy frontend to Pages** → Run workflow. The site appears at
-     `https://<your-user>.github.io/<repo>/`.
-- [ ] **Put the live addresses and site link at the top of `README.md`.**
-- [ ] **Record the pitch video.** It must be a real person (you); the script is below.
-- [ ] **Post on X** (draft below) with the video or screenshots.
-- [ ] **Submit through Zama's form**: the contract address, the GitHub repo, the video and the live link.
+The community vote means your X thread matters: it is where voters will find you.
 
-## Pitch video script (about 2 minutes)
+## Status
 
-Record it with two browser windows (two wallets) side by side for the duel part.
+| Requirement                 | Status                                                                  |
+| --------------------------- | ----------------------------------------------------------------------- |
+| Smart contracts             | Done: `ThePit`, `ThePitDuel`, `Embers`, 29 tests, end-to-end checks, CI |
+| Frontend                    | Done: solo, duel, practice, spectator                                   |
+| Documentation               | Done: `README.md` (judging criteria mapped in "For judges")             |
+| Deployed on Sepolia         | **To do (you):** step 1 below                                           |
+| Demo on a website           | **To do (you):** step 4 below                                           |
+| 3-minute video, real person | **To do (you):** script below                                           |
+| X thread                    | **To do (you):** draft below                                            |
+| Form submitted              | **To do (you):** last step                                              |
 
-> **[Face to camera, 10 s]** Hi, I'm \_\_\_. This is ThePit, a strategy game where nobody can see the map: not my
+## Steps
+
+### 1. Deploy to Sepolia
+
+You need a wallet with Sepolia ETH. About 0.3 ETH covers the deploy and plenty of turns.
+
+```bash
+npx hardhat vars set MNEMONIC
+npx hardhat vars set INFURA_API_KEY
+npx hardhat deploy --network sepolia
+```
+
+Write down the three printed addresses: `Embers contract`, `ThePit contract` and `ThePitDuel contract`.
+
+### 2. Verify the source on Etherscan (optional; judges like it)
+
+```bash
+npx hardhat vars set ETHERSCAN_API_KEY
+npx hardhat verify --network sepolia <EMBERS_ADDRESS> <YOUR_DEPLOYER_ADDRESS>
+npx hardhat verify --network sepolia <THEPIT_ADDRESS> <EMBERS_ADDRESS>
+npx hardhat verify --network sepolia <THEPITDUEL_ADDRESS> <EMBERS_ADDRESS>
+```
+
+### 3. Run the live smoke tests
+
+The duel test plays as the first two accounts of your mnemonic, so send some Sepolia ETH to the second account too.
+
+```bash
+npx hardhat test test/ThePitSepolia.ts --network sepolia
+npx hardhat test test/ThePitDuelSepolia.ts --network sepolia
+```
+
+### 4. Put the game on a website (GitHub Pages)
+
+1. In the repository: Settings → Pages → Source: **GitHub Actions**.
+2. Settings → Secrets and variables → Actions → **Variables**: add `PIT_ADDRESS` (ThePit) and `DUEL_ADDRESS`
+   (ThePitDuel).
+3. Actions → **Deploy frontend to Pages** → Run workflow. The site appears at `https://<your-user>.github.io/zama/`.
+
+The repository must be public for a free Pages site, and judges need to read the code anyway.
+
+### 5. Play it once yourself
+
+On the hosted site: one solo game on Sepolia (try a stake and a scout), then a duel against a second wallet (open the
+invite link in another browser profile). Then fill in the **Live** line at the top of `README.md` with the three
+addresses and the site link.
+
+### 6. Record the video, post the thread, submit the form
+
+Script and thread are below. Submit with the ThePitDuel address as the main contract (list all three if the form
+allows), the GitHub link, the site link, the video link and the X thread link.
+
+## Pitch video script (3 minutes)
+
+Record it yourself, on camera or with your own voice over the screen. Use two browser windows (two wallets) side by side
+for the duel.
+
+> **[0:00, face to camera]** Hi, I'm \_\_\_. This is ThePit, a strategy game where nobody can see the map: not my
 > opponent, not a server, not even me, the developer.
 >
-> **[Screen: two windows, each with its own fog, 25 s]** This is a duel between two players. Each of us hid a throne and
-> two armies. On a normal blockchain, fog of war is fake: anyone can read the map from storage, so real strategy games
-> need a trusted server. Here every position and every strength is encrypted with Zama's FHEVM. My window shows my side.
-> My opponent's window shows theirs. Neither of us can decrypt the other.
+> **[0:15, the problem]** Every strategy game with fog of war has a secret: somebody can see everything. On a normal
+> blockchain, it's everyone, because the map sits in public storage. Off-chain, it's the game server, and you have to
+> trust it. ThePit removes that trust.
 >
-> **[Screen: both seal orders, 25 s]** Every turn we both seal encrypted orders. When the second order arrives, the
-> contract moves every army, fights every battle and computes what each of us can see, all without decrypting anything.
-> This red "?" is an enemy next to my army. It might be a real army, or a decoy with zero strength. On-chain they look
-> identical.
+> **[0:35, two windows, each with its own fog]** This is a duel. Each of us hid a throne and two armies. Every position
+> and every strength is encrypted with Zama's FHEVM. My window shows my side; my opponent's window shows theirs. Neither
+> of us can decrypt the other's, and the contract only ever works on ciphertexts.
 >
-> **[Screen: stake field, 15 s]** We each staked embers, an ERC-7984 confidential token. I don't know how much my
-> opponent risked. The winner gets both stakes in one encrypted transfer.
+> **[1:00, both seal orders]** Every turn we both seal encrypted orders. When the second order lands, the contract moves
+> every army, fights every battle and works out what each of us can see, without decrypting anything. That red question
+> mark is an enemy next to my army. It might be a real army, or a decoy with zero strength. On-chain they look exactly
+> the same, so bluffing really works.
 >
-> **[Screen: throne captured, finish, the fog lifts, 20 s]** When a throne falls, the Zama KMS signs the result, the
-> contract verifies that proof on-chain and pays out, and the fog lifts for both of us.
+> **[1:30, the wager]** We each staked embers, an ERC-7984 confidential token. I don't know how much my opponent risked.
+> The winner gets both stakes in one encrypted transfer.
 >
-> **[Screen: solo mode, warlords, scout, 15 s]** Solo, you face two warlords whose behaviour comes from encrypted
-> on-chain randomness, and you can pay to scout an enemy's strength. The price, the payment and the reveal all happen
-> under encryption.
+> **[1:50, throne falls, finish, the fog lifts]** When a throne falls, the Zama KMS signs the result, the contract
+> checks that proof on-chain, pays the winner and records the result. Then the fog lifts for both of us, and you can see
+> where everything really was.
 >
-> **[Face to camera, 10 s]** No trusted server, no referee, sealed simultaneous moves, and a test suite that checks
-> every encrypted turn against plain rules. ThePit: a game that can only exist with FHE. Thanks!
+> **[2:15, solo mode]** Playing alone, you face two warlords. Their behaviour comes from encrypted on-chain randomness,
+> so you can't read their code and predict them. You can pay to scout an enemy's true strength, and the price, the
+> payment and the reveal all happen under encryption. There are three difficulty levels and an on-chain Hall of Fame.
+>
+> **[2:40, onboarding]** You can try it in the browser with no wallet first, then play on Sepolia. A friend can even
+> watch your game through Zama's access delegation, seeing exactly your fog and nothing more.
+>
+> **[2:50, face to camera]** No server, no referee, sealed simultaneous moves, and every encrypted turn tested against
+> plain rules. ThePit: a game that can only exist with FHE. Thanks!
 
-## Draft post for X
+## X thread (draft)
 
-> ThePit 🕳️: a fog-of-war strategy game where even the developer can't see the map.
+> **1/** ThePit: a fog-of-war strategy game where nobody can see the map. Not your opponent, not a server, not even the
+> developer. Built on @zama_fhe FHEVM for Season 5: Confidential Gaming. ▶️ <site link>
 >
-> Duel a friend with no trusted server: every army, strength and sealed order is encrypted on-chain with @zama_fhe
-> FHEVM. Battles resolve without decryption, decoys are indistinguishable, the warlords think in ciphertext, and stakes
-> are sealed ERC-7984 transfers.
+> **2/** On a normal chain, fog of war is fake: the map sits in public storage. Off-chain you have to trust the server.
+> In ThePit every army position and strength is an FHE ciphertext, and battles resolve without decryption.
 >
-> Built for the Zama Developer Program Season 5: Confidential Gaming. ▶️ <live link> · 💻 <repo link>
+> **3/** Duel a friend: you both seal encrypted orders each turn, and the contract resolves them simultaneously. Decoys
+> look exactly like real armies. Wagers are sealed ERC-7984 transfers, and you never learn your rival's stake.
+>
+> **4/** Results are proven with Zama KMS signatures checked on-chain, then the fog lifts and you see everything. Solo
+> mode adds warlords driven by encrypted randomness, paid scouting and an on-chain Hall of Fame.
+>
+> **5/** Try it in the browser with no wallet, then play on Sepolia. Code, tests and docs: <repo link>. Video:
+> <video link>
 
-## What to say if a judge asks "why FHE?"
+## If a judge asks "why FHE?"
 
-- **Fog of war:** without encryption, anyone can read every unit from storage.
+- **Fog of war:** without encryption, anyone can read every unit from storage, or the server can.
+- **Duels:** two strangers need a referee who sees both sides. Here the contract is the referee and it sees only
+  ciphertexts.
 - **Decoys:** they only work if strength is truly hidden.
 - **Warlords:** a bot whose state and randomness are public can be predicted and exploited.
-- **Stakes and scouting:** amounts and purchases would leak strategy if they were public.
-- **The outcome:** it is proven by the KMS signatures, checked on-chain, so no trusted server is involved.
+- **Wagers and scouting:** amounts and purchases would leak strategy if they were public.
+- **The outcome:** it is proven by KMS signatures checked on-chain, with no trusted server.
