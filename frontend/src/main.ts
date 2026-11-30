@@ -2,6 +2,7 @@
 import type { SepoliaBackend } from "./chain";
 import type { DuelBackend } from "./duel";
 import { chainAvailable } from "./env";
+import { startHero } from "./hero";
 import { PracticeBackend } from "./practice";
 import {
   BUDGET,
@@ -608,11 +609,36 @@ document.querySelectorAll<HTMLButtonElement>("#diffSeg button").forEach((b) => {
   };
 });
 const help = $<HTMLDialogElement>("help");
-$("helpBtn").onclick = () => help.showModal();
+document.querySelectorAll<HTMLElement>("[data-help]").forEach((b) => (b.onclick = () => help.showModal()));
+// Page chrome: the fog in the hero, the nav that solidifies on scroll, and the live-contracts table.
+startHero($<HTMLCanvasElement>("heroFog"));
+const nav = $("nav");
+const onScroll = () => nav.classList.toggle("scrolled", scrollY > 40);
+addEventListener("scroll", onScroll, { passive: true });
+onScroll();
+const sepolia = (a: string) =>
+  `<a href="https://sepolia.etherscan.io/address/${a}">${a.slice(0, 6)}…${a.slice(-4)}</a> · Sepolia`;
+for (const [row, addr] of [
+  ["row-pit", PIT_ADDRESS],
+  ["row-duel", ARENA_ADDRESS],
+] as const) {
+  if (!addr || !/^0x[0-9a-fA-F]{40}$/.test(addr)) continue;
+  $(row).querySelector("td.addr")!.innerHTML = sepolia(addr);
+  $(row).querySelector(".pill")!.outerHTML = '<span class="pill ok">live</span>';
+}
+// Open the rules on a first visit only once the player scrolls to the board, not over the landing page.
 try {
   if (!localStorage.getItem("thepit.seenHelp")) {
-    help.showModal();
-    localStorage.setItem("thepit.seenHelp", "1");
+    const seen = new IntersectionObserver(
+      ([e]) => {
+        if (!e.isIntersecting) return;
+        seen.disconnect();
+        if (!help.open && !state.backend) help.showModal();
+        localStorage.setItem("thepit.seenHelp", "1");
+      },
+      { threshold: 0.3 },
+    );
+    seen.observe($("board"));
   }
 } catch {
   /* storage unavailable: skip the first-visit dialog */
@@ -632,6 +658,7 @@ const duelBtn = $<HTMLButtonElement>("playDuel");
 duelBtn.textContent = INVITE ? `Join duel #${INVITE}` : "Duel a rival (Sepolia)";
 duelBtn.disabled = duelWhy !== null;
 if (INVITE) {
+  requestAnimationFrame(() => $("play").scrollIntoView());
   duelBtn.classList.add("primary");
   log(`You were invited to duel #${INVITE}. Hide your throne in the top half, then press Join.`, "gold");
 }
