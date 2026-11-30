@@ -1,7 +1,7 @@
 // Shared helpers for the end-to-end scripts: load the shipped frontend clients in Node and wire them to a
 // Hardhat signer, with Hardhat's `fhevm` object standing in for Zama's browser relayer SDK (same API).
 import { Contract, getAddress } from "ethers";
-import { deployments, ethers, fhevm } from "hardhat";
+import { deployments, ethers, fhevm, network } from "hardhat";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -54,7 +54,6 @@ export async function wire(
   field: string,
 ) {
   const emb = (await deployments.get("Embers")).address;
-  const cfg = await fhevm.getCoprocessorConfig(main);
   Object.assign(b, {
     signer,
     user: getAddress(signer.address),
@@ -62,7 +61,7 @@ export async function wire(
     embers: new Contract(emb, abi("Embers"), signer),
     embersAddress: getAddress(emb),
     fhe: fhevm,
-    sdk: { SepoliaConfig: { aclContractAddress: cfg.ACLAddress } },
+    eth: network.provider, // the "injected wallet": Hardhat's EIP-1193 provider
   });
 }
 
@@ -79,7 +78,9 @@ export function loadFrontend(): Frontend {
     bundle: true,
     platform: "node",
     format: "cjs",
-    external: ["ethers", "@zama-fhe/relayer-sdk/web"],
+    external: ["ethers", "@zama-fhe/relayer-sdk/web", "@fhevm/mock-utils"],
+    // Same as a `VITE_FHEVM=local` browser build: the clients talk to the local node.
+    define: { "import.meta.env": JSON.stringify({ VITE_FHEVM: "local" }) },
     outfile: out,
     logLevel: "error",
   });

@@ -2,7 +2,7 @@
 import type { SepoliaBackend } from "./chain";
 import type { DuelBackend } from "./duel";
 import { chainAvailable } from "./env";
-import { PracticeBackend } from "./practice";
+import { LOCAL } from "./fhe";
 import {
   BUDGET,
   DIFFICULTY,
@@ -253,8 +253,12 @@ function renderHall() {
   const h = state.hall;
   const list = $("hall");
   list.innerHTML = "";
-  $("hallScope").textContent = isChain() ? "on-chain" : "this browser";
+  $("hallScope").textContent = "on-chain";
   if (!h) {
+    const li = document.createElement("li");
+    li.className = "muted";
+    li.textContent = "Loads when you connect a wallet.";
+    list.append(li);
     $("myStats").textContent = "Fastest victories, hardest first.";
     return;
   }
@@ -601,7 +605,6 @@ $<HTMLInputElement>("splitRange").oninput = (e) => {
   state.split = Number((e.target as HTMLInputElement).value);
   render();
 };
-$("playPractice").onclick = () => begin(new PracticeBackend());
 document.querySelectorAll<HTMLButtonElement>("#diffSeg button").forEach((b) => {
   b.onclick = () => {
     state.difficulty = Number(b.dataset.d) as Difficulty;
@@ -620,14 +623,9 @@ try {
 }
 const why = chainAvailable(PIT_ADDRESS);
 $<HTMLButtonElement>("playChain").disabled = why !== null;
-$("chainNote").textContent = why ?? `Contract ${PIT_ADDRESS!.slice(0, 6)}…${PIT_ADDRESS!.slice(-4)} on Sepolia.`;
-// Practice-only build (e.g. a shareable single page): no wallet features at all.
-if (import.meta.env.VITE_PRACTICE_ONLY === "1") {
-  $("playChain").hidden = true;
-  document.querySelector<HTMLElement>("details.watch")!.hidden = true;
-  $("chainNote").textContent =
-    "Practice runs the same rules in your browser. The encrypted version is played on Sepolia from the full app.";
-}
+$("chainNote").textContent =
+  why ??
+  `Every game is encrypted on ${LOCAL ? "a local FHEVM node" : "Sepolia"}: you need a wallet with a little ${LOCAL ? "test" : "Sepolia"} ETH. Contract ${PIT_ADDRESS!.slice(0, 6)}…${PIT_ADDRESS!.slice(-4)}.`;
 const duelWhy = chainAvailable(ARENA_ADDRESS);
 const duelBtn = $<HTMLButtonElement>("playDuel");
 duelBtn.textContent = INVITE ? `Join duel #${INVITE}` : "Duel a rival (Sepolia)";
@@ -636,7 +634,6 @@ if (INVITE) {
   duelBtn.classList.add("primary");
   log(`You were invited to duel #${INVITE}. Hide your throne in the top half, then press Join.`, "gold");
 }
-if (import.meta.env.VITE_PRACTICE_ONLY === "1") duelBtn.hidden = true;
 $("lobbyBtn").onclick = async () => {
   if (duelWhy) {
     log(duelWhy, "bad");
@@ -672,7 +669,6 @@ $("lobbyBtn").onclick = async () => {
     list.append(li);
   }
 };
-if (import.meta.env.VITE_PRACTICE_ONLY === "1") $("lobby").hidden = true;
 duelBtn.onclick = async () => {
   if (state.backend) return;
   busy("Loading wallet support…");
@@ -803,11 +799,4 @@ window.addEventListener("keydown", (e) => {
 });
 
 render();
-log("Two warlords hide their thrones in the top corners. Find them, take them, keep yours.");
-// Show this browser's practice Hall of Fame before any game starts.
-void new PracticeBackend().hall().then((h) => {
-  if (!state.backend) {
-    state.hall = h;
-    render();
-  }
-});
+log("Two warlords hide their thrones in the top half. Find them, take them, keep yours. Or duel a human rival.");

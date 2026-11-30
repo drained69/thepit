@@ -16,7 +16,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run compile
-      - run: npm run lint:ts
+      - run: npm run lint
       - run: npm test
 
   frontend:
@@ -34,3 +34,28 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  ui:
+    name: UI end to end (Chromium, local FHEVM node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run compile
+      - name: Start a local FHEVM node and deploy
+        run: |
+          npx hardhat node --no-deploy > node.log 2>&1 &
+          for i in $(seq 1 90); do curl -s -o /dev/null http://127.0.0.1:8545 && break; sleep 1; done
+          npx hardhat deploy --network localhost
+      - name: Install Chromium for Playwright
+        working-directory: frontend
+        run: npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      - name: Play the UI end to end
+        working-directory: frontend
+        run: npm run test:ui

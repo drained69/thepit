@@ -14,18 +14,25 @@ import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984
 ///      Each turn is two transactions: `commitOrders` (your moves + warlord moves) and `resolve`
 ///      (battles, throne captures, vision). The split keeps each transaction under the 20M HCU cap.
 ///      Embers (an ERC-7984 confidential token) add an encrypted stake and paid scouting on top.
+/// @author ThePit
 contract ThePit is ZamaEthereumConfig {
     // ---------------------------------------------------------------------------------------------
     // Rules
     // ---------------------------------------------------------------------------------------------
 
+    /// @notice Side length of the square board.
     uint8 public constant SIZE = 6;
+    /// @notice Highest row or column index.
     uint8 public constant MAX_ROW = SIZE - 1;
+    /// @notice Row and column of a dead army, and the "unseen" value in views.
     uint8 public constant DEAD = 31;
+    /// @notice Turn limit; reaching it without falling is a Survived outcome.
     uint8 public constant MAX_TURNS = 30;
     /// @notice Total strength you split between your two armies. 0 makes an army a decoy.
     uint8 public constant STRENGTH_BUDGET = 12;
+    /// @notice Armies per player.
     uint8 public constant ARMIES = 2;
+    /// @notice House armies: foes 0 and 1 belong to the West warlord, 2 and 3 to the East.
     uint8 public constant FOES = 4; // foes 0,1 belong to warlord 0; foes 2,3 to warlord 1
 
     /// @notice Largest stake accepted (larger encrypted stakes are clamped to it).
@@ -37,8 +44,11 @@ contract ThePit is ZamaEthereumConfig {
     /// @notice Intel value meaning "unknown" (not scouted, not visible when scouted, or unpaid).
     uint8 public constant UNKNOWN = 255;
 
+    /* solhint-disable immutable-vars-naming */
     /// @notice The confidential token used for stakes and scouting.
+    /// @dev Lower-case on purpose: the public getter `embers()` is part of the ABI.
     IERC7984 public immutable embers;
+    /* solhint-enable immutable-vars-naming */
 
     // Orders: 0 hold, 1 north (row-1), 2 south (row+1), 3 west (col-1), 4 east (col+1)
 
@@ -85,7 +95,9 @@ contract ThePit is ZamaEthereumConfig {
     }
 
     mapping(uint256 gameId => Game game) private _games;
+    /// @notice The most recent game each player started.
     mapping(address player => uint256 gameId) public latestGameOf;
+    /// @notice Number of games started; game ids run from 1 to gameCount.
     uint256 public gameCount;
 
     // ---------------------------------------------------------------------------------------------
@@ -112,16 +124,41 @@ contract ThePit is ZamaEthereumConfig {
         uint8 difficulty;
     }
 
+    /// @notice Proven results per player.
     mapping(address player => Stats stats) public statsOf;
     /// @dev Sorted: harder first, then fewer turns, then earlier game.
     Record[] private _hall;
 
+    /// @notice A game began.
+    /// @param gameId the new game
+    /// @param player who plays it
+    /// @param difficulty 0 Easy, 1 Normal, 2 Hard
     event GameStarted(uint256 indexed gameId, address indexed player, uint8 difficulty);
+    /// @notice The player sealed orders and the warlords moved.
+    /// @param gameId the game
+    /// @param turn the turn being played
     event OrdersSealed(uint256 indexed gameId, uint8 turn);
+    /// @notice Battles, thrones and vision were resolved.
+    /// @param gameId the game
+    /// @param turn the new turn number
     event TurnResolved(uint256 indexed gameId, uint8 turn);
+    /// @notice The outcome was proven with KMS signatures and the fog lifted.
+    /// @param gameId the game
+    /// @param player who played it
+    /// @param outcome Victory, Defeat or Survived
+    /// @param turn the final turn
+    /// @param difficulty the game's difficulty
     event GameOver(uint256 indexed gameId, address indexed player, Outcome outcome, uint8 turn, uint8 difficulty);
+    /// @notice The player sealed a stake (the amount stays encrypted).
+    /// @param gameId the game
     event Staked(uint256 indexed gameId);
+    /// @notice The player scouted (which foe, and whether it paid, stay encrypted).
+    /// @param gameId the game
+    /// @param turn the turn it happened
     event Scouted(uint256 indexed gameId, uint8 turn); // which foe stays encrypted
+    /// @notice A stake was settled (the amount stays encrypted).
+    /// @param gameId the game
+    /// @param multiplier 3 for Victory, 1 for Survived
     event PaidOut(uint256 indexed gameId, uint64 multiplier);
 
     error NotPlayer();
@@ -150,6 +187,8 @@ contract ThePit is ZamaEthereumConfig {
     /// @param hqCol encrypted throne column, clamped to 0..5
     /// @param s0 encrypted strength of army 0
     /// @param s1 encrypted strength of army 1. If s0 + s1 > STRENGTH_BUDGET both become 6.
+    /// @param proof input proof from the relayer SDK
+    /// @return gameId the new game
     function startGame(
         uint8 difficulty,
         externalEuint8 hqRow,
@@ -229,6 +268,9 @@ contract ThePit is ZamaEthereumConfig {
     ///         Nobody, not even the House, learns how much you staked. Requires
     ///         `embers.setOperator(address(this), until)` first. If your balance is too low the
     ///         ERC-7984 transfer moves 0 and your stake is simply 0.
+    /// @param gameId your game
+    /// @param amount encrypted stake (clamped to MAX_STAKE)
+    /// @param proof input proof from the relayer SDK
     function placeStake(uint256 gameId, externalEuint64 amount, bytes calldata proof) external onlyPlayer(gameId) {
         Game storage g = _games[gameId];
         if (g.phase != Phase.Orders || g.turn != 0) revert WrongPhase();
@@ -247,7 +289,9 @@ contract ThePit is ZamaEthereumConfig {
     ///         Which foe you scout is itself encrypted, so nobody learns where your attention is.
     ///         You are only charged if that foe is currently in sight and you can pay; otherwise nothing
     ///         changes. Choice, payment, check and reveal all happen under encryption.
+    /// @param gameId your game
     /// @param foe encrypted foe index 0..3 (anything else scouts nothing and costs nothing)
+    /// @param proof input proof from the relayer SDK
     function scout(uint256 gameId, externalEuint8 foe, bytes calldata proof) external onlyPlayer(gameId) {
         Game storage g = _games[gameId];
         if (g.phase != Phase.Orders) revert WrongPhase();
@@ -280,6 +324,10 @@ contract ThePit is ZamaEthereumConfig {
     // ---------------------------------------------------------------------------------------------
 
     /// @notice Seal your orders for this turn. The warlords move in the same transaction.
+    /// @param gameId your game
+    /// @param order0 encrypted order for army A: 0 hold, 1 north, 2 south, 3 west, 4 east
+    /// @param order1 encrypted order for army B
+    /// @param proof input proof from the relayer SDK
     function commitOrders(
         uint256 gameId,
         externalEuint8 order0,
@@ -306,6 +354,7 @@ contract ThePit is ZamaEthereumConfig {
     // ---------------------------------------------------------------------------------------------
 
     /// @notice Resolve battles, throne captures and your vision for this turn.
+    /// @param gameId your game
     function resolve(uint256 gameId) external onlyPlayer(gameId) {
         Game storage g = _games[gameId];
         if (g.phase != Phase.Resolve) revert WrongPhase();
@@ -339,6 +388,9 @@ contract ThePit is ZamaEthereumConfig {
     /// @notice End the game with a KMS-signed public decryption of (lost, down[0], down[1]).
     /// @dev Get `cleartexts` and `proof` from the relayer's publicDecrypt on `statusHandles(gameId)`.
     ///      Reverts if nobody has won or lost and the turn limit has not been reached.
+    /// @param gameId the game to end
+    /// @param cleartexts ABI-encoded (lost, down0, down1) from the public decryption
+    /// @param proof the KMS decryption proof
     function finish(uint256 gameId, bytes calldata cleartexts, bytes calldata proof) external {
         Game storage g = _games[gameId];
         if (g.player == address(0)) revert UnknownGame();
@@ -405,6 +457,7 @@ contract ThePit is ZamaEthereumConfig {
     }
 
     /// @notice The fastest victories, hardest first.
+    /// @return the records, best first
     function hallOfFame() external view returns (Record[] memory) {
         return _hall;
     }
@@ -451,16 +504,27 @@ contract ThePit is ZamaEthereumConfig {
     // Views (handles only; decrypt them with the relayer SDK)
     // ---------------------------------------------------------------------------------------------
 
+    /// @notice Public state of a game.
+    /// @param gameId the game
+    /// @return player who plays it
+    /// @return turn the current turn
+    /// @return phase Orders, Resolve or Over
+    /// @return outcome None until proven
     function gameInfo(uint256 gameId) external view returns (address player, uint8 turn, Phase phase, Outcome outcome) {
         Game storage g = _games[gameId];
         return (g.player, g.turn, g.phase, g.outcome);
     }
 
+    /// @notice Difficulty a game was started with.
+    /// @param gameId the game
+    /// @return 0 Easy, 1 Normal, 2 Hard
     function difficultyOf(uint256 gameId) external view returns (uint8) {
         return _games[gameId].difficulty;
     }
 
     /// @notice Your two armies as [r0, c0, s0, r1, c1, s1] plus throne [hqR, hqC]. Decryptable by the player.
+    /// @param gameId the game
+    /// @return h encrypted handles
     function myHandles(uint256 gameId) external view returns (bytes32[8] memory h) {
         Game storage g = _games[gameId];
         for (uint8 m = 0; m < ARMIES; ++m) {
@@ -473,6 +537,8 @@ contract ThePit is ZamaEthereumConfig {
     }
 
     /// @notice What you can see of the four foes as [r0, c0, r1, c1, ...]. DEAD (31) means unseen.
+    /// @param gameId the game
+    /// @return h encrypted handles
     function viewHandles(uint256 gameId) external view returns (bytes32[8] memory h) {
         Game storage g = _games[gameId];
         for (uint8 i = 0; i < FOES; ++i) {
@@ -483,6 +549,11 @@ contract ThePit is ZamaEthereumConfig {
 
     /// @notice Your encrypted stake (bytes32(0) if none) and scouting intel [s0..s3] with the encrypted
     ///         turn each was bought. Intel UNKNOWN (255) means never scouted.
+    /// @param gameId the game
+    /// @return staked whether a stake was placed
+    /// @return stake encrypted stake handle
+    /// @return intel encrypted scouted strengths
+    /// @return intelTurn encrypted turn each intel was bought
     function embersHandles(
         uint256 gameId
     ) external view returns (bool staked, bytes32 stake, bytes32[4] memory intel, bytes32[4] memory intelTurn) {
@@ -496,6 +567,8 @@ contract ThePit is ZamaEthereumConfig {
     }
 
     /// @notice Public flags [lost, throne0Down, throne1Down]. Anyone can decrypt these.
+    /// @param gameId the game
+    /// @return h publicly decryptable handles
     function statusHandles(uint256 gameId) external view returns (bytes32[3] memory h) {
         Game storage g = _games[gameId];
         h[0] = FHE.toBytes32(g.lost);
@@ -505,6 +578,8 @@ contract ThePit is ZamaEthereumConfig {
 
     /// @notice The House's secrets as [foes r,c,s x4 (12), thrones r,c x2 (4), aggression x2 (2)].
     ///         Only decryptable after `finish`.
+    /// @param gameId the game
+    /// @return h handles, public after `finish`
     function revealHandles(uint256 gameId) external view returns (bytes32[18] memory h) {
         Game storage g = _games[gameId];
         for (uint8 i = 0; i < FOES; ++i) {

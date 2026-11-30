@@ -13,12 +13,19 @@ import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984
 ///         block explorer can read the map. Optional sealed wagers in an ERC-7984 token go to the winner.
 /// @dev Side 0 (creator) holds rows 3..5, side 1 (joiner) rows 0..2. A dead army sits at (DEAD, DEAD).
 ///      Rules match ThePit (solo): same moves, battles, decoys, throne captures and vision.
+/// @author ThePit
 contract ThePitDuel is ZamaEthereumConfig {
+    /// @notice Side length of the square board.
     uint8 public constant SIZE = 6;
+    /// @notice Highest row or column index.
     uint8 public constant MAX_ROW = SIZE - 1;
+    /// @notice Row and column of a dead army, and the "unseen" value in views.
     uint8 public constant DEAD = 31;
+    /// @notice Turn limit; reaching it with both thrones standing is a draw.
     uint8 public constant MAX_TURNS = 30;
+    /// @notice Total strength each player splits between two armies (0 = a decoy).
     uint8 public constant STRENGTH_BUDGET = 12;
+    /// @notice Largest wager accepted (larger encrypted wagers are clamped).
     uint64 public constant MAX_STAKE = 50;
     /// @notice A player who does not seal orders in time forfeits (or, if neither does, the duel is drawn).
     uint64 public constant TURN_TIMEOUT = 15 minutes;
@@ -79,18 +86,48 @@ contract ThePitDuel is ZamaEthereumConfig {
         uint32 draws;
     }
 
+    /* solhint-disable immutable-vars-naming */
+    /// @notice The confidential token used for wagers.
+    /// @dev Lower-case on purpose: the public getter `embers()` is part of the ABI.
     IERC7984 public immutable embers;
+    /* solhint-enable immutable-vars-naming */
+    /// @notice Number of duels created; ids run from 1 to duelCount.
     uint256 public duelCount;
     mapping(uint256 duelId => Duel duel) private _duels;
+    /// @notice The most recent duel each player created or joined.
     mapping(address player => uint256 duelId) public latestDuelOf;
+    /// @notice Wins, losses and draws per player.
     mapping(address player => Record record) public recordOf;
 
+    /// @notice A duel was opened.
+    /// @param duelId the duel
+    /// @param creator side 0
     event DuelCreated(uint256 indexed duelId, address indexed creator);
+    /// @notice A rival joined; the duel is active.
+    /// @param duelId the duel
+    /// @param joiner side 1
     event DuelJoined(uint256 indexed duelId, address indexed joiner);
+    /// @notice The creator called off an unjoined duel.
+    /// @param duelId the duel
     event DuelCancelled(uint256 indexed duelId);
+    /// @notice A side sealed its orders.
+    /// @param duelId the duel
+    /// @param side 0 or 1
+    /// @param turn the turn being played
     event OrdersSealed(uint256 indexed duelId, uint8 side, uint8 turn);
+    /// @notice Both orders were in; the turn was resolved.
+    /// @param duelId the duel
+    /// @param turn the new turn number
     event TurnResolved(uint256 indexed duelId, uint8 turn);
+    /// @notice A side sealed a wager (the amount stays encrypted).
+    /// @param duelId the duel
+    /// @param side 0 or 1
     event Staked(uint256 indexed duelId, uint8 side);
+    /// @notice The duel ended.
+    /// @param duelId the duel
+    /// @param outcome Side0Wins, Side1Wins or Draw
+    /// @param reason Throne, TurnLimit or Forfeit
+    /// @param turn the final turn
     event DuelOver(uint256 indexed duelId, Outcome outcome, Reason reason, uint8 turn);
 
     error NotInDuel();
@@ -112,6 +149,12 @@ contract ThePitDuel is ZamaEthereumConfig {
     // ---------------------------------------------------------------------------------------------
 
     /// @notice Open a duel as side 0. Throne row is clamped to 3..5; strengths as in ThePit.
+    /// @param hqRow encrypted throne row
+    /// @param hqCol encrypted throne column
+    /// @param s0 encrypted strength of army 0
+    /// @param s1 encrypted strength of army 1
+    /// @param proof input proof from the relayer SDK
+    /// @return duelId the new duel
     function createDuel(
         externalEuint8 hqRow,
         externalEuint8 hqCol,
@@ -131,6 +174,12 @@ contract ThePitDuel is ZamaEthereumConfig {
     }
 
     /// @notice Join an open duel as side 1. Throne row is clamped to 0..2.
+    /// @param duelId the open duel to join
+    /// @param hqRow encrypted throne row
+    /// @param hqCol encrypted throne column
+    /// @param s0 encrypted strength of army 0
+    /// @param s1 encrypted strength of army 1
+    /// @param proof input proof from the relayer SDK
     function joinDuel(
         uint256 duelId,
         externalEuint8 hqRow,
@@ -154,6 +203,7 @@ contract ThePitDuel is ZamaEthereumConfig {
     }
 
     /// @notice The creator can call off a duel nobody joined; any stake is returned.
+    /// @param duelId your open duel
     function cancelDuel(uint256 duelId) external {
         Duel storage d = _duels[duelId];
         if (d.status != Status.Open) revert WrongStatus();
@@ -165,6 +215,9 @@ contract ThePitDuel is ZamaEthereumConfig {
 
     /// @notice Stake an encrypted amount before your first orders. Your opponent never learns how much.
     ///         The winner takes both stakes; a draw refunds them. Needs `embers.setOperator(this, until)`.
+    /// @param duelId your duel
+    /// @param amount encrypted wager (clamped to MAX_STAKE)
+    /// @param proof input proof from the relayer SDK
     function placeStake(uint256 duelId, externalEuint64 amount, bytes calldata proof) external {
         Duel storage d = _duels[duelId];
         uint8 i = _sideOf(d, msg.sender);
@@ -191,6 +244,10 @@ contract ThePitDuel is ZamaEthereumConfig {
 
     /// @notice Seal your orders (0 hold, 1 north, 2 south, 3 west, 4 east). The second player to seal
     ///         triggers the resolution of the whole turn in the same transaction.
+    /// @param duelId your duel
+    /// @param order0 encrypted order for army A
+    /// @param order1 encrypted order for army B
+    /// @param proof input proof from the relayer SDK
     function commitOrders(uint256 duelId, externalEuint8 order0, externalEuint8 order1, bytes calldata proof) external {
         Duel storage d = _duels[duelId];
         if (d.status != Status.Active) revert WrongStatus();
@@ -214,6 +271,9 @@ contract ThePitDuel is ZamaEthereumConfig {
     /// @dev Takes the same KMS-signed (lost0, lost1) decryption as `finish` and only applies while both
     ///      are false. Otherwise a player who already lost could seal orders, wait for the winner to stop
     ///      playing a finished game, and steal a forfeit win.
+    /// @param duelId the duel
+    /// @param cleartexts ABI-encoded (lost0, lost1) from the public decryption
+    /// @param proof the KMS decryption proof
     function claimTimeout(uint256 duelId, bytes calldata cleartexts, bytes calldata proof) external {
         Duel storage d = _duels[duelId];
         if (d.status != Status.Active) revert WrongStatus();
@@ -232,6 +292,9 @@ contract ThePitDuel is ZamaEthereumConfig {
     }
 
     /// @notice End the duel with a KMS-signed public decryption of (lost0, lost1).
+    /// @param duelId the duel
+    /// @param cleartexts ABI-encoded (lost0, lost1) from the public decryption
+    /// @param proof the KMS decryption proof
     function finish(uint256 duelId, bytes calldata cleartexts, bytes calldata proof) external {
         Duel storage d = _duels[duelId];
         if (d.status != Status.Active) revert WrongStatus();
@@ -248,6 +311,16 @@ contract ThePitDuel is ZamaEthereumConfig {
     // Views (handles; decrypt with the relayer SDK)
     // ---------------------------------------------------------------------------------------------
 
+    /// @notice Public state of a duel.
+    /// @param duelId the duel
+    /// @return players side 0 and side 1
+    /// @return turn the current turn
+    /// @return status Open, Active, Over or Cancelled
+    /// @return outcome None until the duel ends
+    /// @return reason how it ended
+    /// @return deadline when the current turn times out
+    /// @return committed which sides sealed this turn
+    /// @return staked which sides placed a wager
     function duelInfo(
         uint256 duelId
     )
@@ -275,6 +348,9 @@ contract ThePitDuel is ZamaEthereumConfig {
 
     /// @notice A side's armies [r0, c0, s0, r1, c1, s1] and throne [hqR, hqC]. Only that player can
     ///         decrypt them, until the duel ends and they become public.
+    /// @param duelId the duel
+    /// @param side 0 or 1
+    /// @return h encrypted handles
     function sideHandles(uint256 duelId, uint8 side) external view returns (bytes32[8] memory h) {
         Side storage s = _duels[duelId].sides[side];
         for (uint8 m = 0; m < 2; ++m) {
@@ -287,6 +363,9 @@ contract ThePitDuel is ZamaEthereumConfig {
     }
 
     /// @notice What a side can see of the opponent's armies [r0, c0, r1, c1]. DEAD (31) = unseen.
+    /// @param duelId the duel
+    /// @param side 0 or 1
+    /// @return h encrypted handles
     function viewHandles(uint256 duelId, uint8 side) external view returns (bytes32[4] memory h) {
         Side storage s = _duels[duelId].sides[side];
         for (uint8 k = 0; k < 2; ++k) {
@@ -296,12 +375,18 @@ contract ThePitDuel is ZamaEthereumConfig {
     }
 
     /// @notice Public flags [lost0, lost1].
+    /// @param duelId the duel
+    /// @return h publicly decryptable handles
     function statusHandles(uint256 duelId) external view returns (bytes32[2] memory h) {
         Duel storage d = _duels[duelId];
         h[0] = FHE.toBytes32(d.sides[0].lost);
         h[1] = FHE.toBytes32(d.sides[1].lost);
     }
 
+    /// @notice A side's encrypted wager (bytes32(0) if none).
+    /// @param duelId the duel
+    /// @param side 0 or 1
+    /// @return the handle
     function stakeHandle(uint256 duelId, uint8 side) external view returns (bytes32) {
         return FHE.toBytes32(_duels[duelId].sides[side].stake);
     }
@@ -486,15 +571,15 @@ contract ThePitDuel is ZamaEthereumConfig {
             recordOf[a.player].draws += 1;
             recordOf[b.player].draws += 1;
         } else {
-            Side storage w = outcome == Outcome.Side0Wins ? a : b;
-            Side storage l = outcome == Outcome.Side0Wins ? b : a;
+            Side storage winner = outcome == Outcome.Side0Wins ? a : b;
+            Side storage loser = outcome == Outcome.Side0Wins ? b : a;
             if (a.staked || b.staked) {
                 euint64 pot = FHE.add(a.stake, b.stake);
                 FHE.allowTransient(pot, address(embers));
-                embers.confidentialTransfer(w.player, pot);
+                embers.confidentialTransfer(winner.player, pot);
             }
-            recordOf[w.player].wins += 1;
-            recordOf[l.player].losses += 1;
+            recordOf[winner.player].wins += 1;
+            recordOf[loser.player].losses += 1;
         }
 
         // The fog lifts for both players and everyone watching.

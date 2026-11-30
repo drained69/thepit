@@ -1,27 +1,27 @@
-# fhevm
-fhevmTemp
 
 # directories
-.coverage_artifacts
-.coverage_cache
-.coverage_contracts
-artifacts
-build
-cache
-coverage
-dist
-node_modules
-types
-
+# fhevm
 # files
 *.env
 *.log
 .DS_Store
+.coverage_artifacts
+.coverage_cache
+.coverage_contracts
 .pnp.*
+artifacts
+build
 bun.lockb
+cache
+coverage
 coverage.json
+dist
+fhevmTemp
+frontend/dist
+frontend/dist-local
+frontend/node_modules
+node_modules
 package-lock.json
 pnpm-lock.yaml
+types
 yarn.lock
-frontend/dist
-frontend/node_modules

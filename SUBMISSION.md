@@ -25,7 +25,7 @@ The community vote means your X thread matters: it is where voters will find you
 | Requirement                 | Status                                                                  |
 | --------------------------- | ----------------------------------------------------------------------- |
 | Smart contracts             | Done: `ThePit`, `ThePitDuel`, `Embers`, 29 tests, end-to-end checks, CI |
-| Frontend                    | Done: solo, duel, practice, spectator                                   |
+| Frontend                    | Done: solo, duel, lobby, spectator; played end to end in Chromium       |
 | Documentation               | Done: `README.md` (judging criteria mapped in "For judges")             |
 | Deployed on Sepolia         | **To do (you):** step 1 below                                           |
 | Demo on a website           | **To do (you):** step 4 below                                           |
@@ -121,8 +121,8 @@ for the duel.
 > so you can't read their code and predict them. You can pay to scout an enemy's true strength, and the price, the
 > payment and the reveal all happen under encryption. There are three difficulty levels and an on-chain Hall of Fame.
 >
-> **[2:40, onboarding]** You can try it in the browser with no wallet first, then play on Sepolia. A friend can even
-> watch your game through Zama's access delegation, seeing exactly your fog and nothing more.
+> **[2:40, onboarding]** Playing alone? Open the lobby and join the sparring bot's duel. A friend can even watch your
+> game through Zama's access delegation, seeing exactly your fog and nothing more.
 >
 > **[2:50, face to camera]** No server, no referee, sealed simultaneous moves, and every encrypted turn tested against
 > plain rules. ThePit: a game that can only exist with FHE. Thanks!
@@ -141,8 +141,7 @@ for the duel.
 > **4/** Results are proven with Zama KMS signatures checked on-chain, then the fog lifts and you see everything. Solo
 > mode adds warlords driven by encrypted randomness, paid scouting and an on-chain Hall of Fame.
 >
-> **5/** Try it in the browser with no wallet, then play on Sepolia. Code, tests and docs: <repo link>. Video:
-> <video link>
+> **5/** Play solo, or join an open duel from the lobby. Code, tests and docs: <repo link>. Video: <video link>
 
 ## If a judge asks "why FHE?"
 

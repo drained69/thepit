@@ -2,7 +2,7 @@
 // FHE ciphertext. This tab only ever decrypts what the contract's ACL grants to your wallet (or, in
 // spectator mode, what a player delegated to you through Zama's ACL).
 import "./env";
-import { BrowserProvider, Contract, getAddress, hexlify, type Signer } from "ethers";
+import { BrowserProvider, Contract, getAddress, hexlify, type Eip1193Provider, type Signer } from "ethers";
 import {
   DEAD,
   UNKNOWN,
@@ -18,11 +18,9 @@ import {
   type Wallet,
 } from "./types";
 
-type Sdk = typeof import("@zama-fhe/relayer-sdk/web");
-type FhevmInstance = Awaited<ReturnType<Sdk["createInstance"]>>;
+import { CHAIN_ID, LOCAL, aclAddress, createFhe, type FhevmInstance } from "./fhe";
 type Clear = Readonly<Record<`0x${string}`, bigint | boolean | `0x${string}`>>;
 
-const SEPOLIA_CHAIN_ID = 11155111n;
 const ZERO = "0x0000000000000000000000000000000000000000000000000000000000000000";
 
 const PIT_ABI = [
@@ -66,8 +64,8 @@ export class SepoliaBackend implements Backend {
   private pit!: Contract;
   private embers!: Contract;
   private embersAddress!: string;
-  private sdk!: Sdk;
   private fhe!: FhevmInstance;
+  private eth!: Eip1193Provider;
   private gameId = 0n;
   private auth?: Auth;
 
@@ -77,17 +75,18 @@ export class SepoliaBackend implements Backend {
     readonly watching?: string,
   ) {
     this.label = watching
-      ? `Spectating ${watching.slice(0, 6)}…${watching.slice(-4)} (Sepolia)`
-      : "Sepolia (encrypted with Zama FHEVM)";
+      ? `Spectating ${watching.slice(0, 6)}…${watching.slice(-4)} (${LOCAL ? "local node" : "Sepolia"})`
+      : `${LOCAL ? "Local FHEVM node" : "Sepolia"} (encrypted with Zama FHEVM)`;
   }
 
   /** Connect the wallet, switch to Sepolia and load the Zama relayer SDK (WASM). */
   async connect(progress: Progress) {
     progress("Connecting wallet…");
     const eth = window.ethereum!;
+    this.eth = eth;
     const provider = new BrowserProvider(eth);
     await provider.send("eth_requestAccounts", []);
-    if ((await provider.getNetwork()).chainId !== SEPOLIA_CHAIN_ID) {
+    if ((await provider.getNetwork()).chainId !== CHAIN_ID) {
       progress("Switching to Sepolia…");
       await provider.send("wallet_switchEthereumChain", [{ chainId: "0xaa36a7" }]);
     }
@@ -98,9 +97,7 @@ export class SepoliaBackend implements Backend {
     this.embers = new Contract(this.embersAddress, EMBERS_ABI, this.signer);
 
     progress("Loading Zama FHE (WASM)…");
-    this.sdk = await import("@zama-fhe/relayer-sdk/web");
-    await this.sdk.initSDK();
-    this.fhe = await this.sdk.createInstance({ ...this.sdk.SepoliaConfig, network: eth });
+    this.fhe = await createFhe(eth);
   }
 
   /** Your latest unfinished game (or, when spectating, the watched player's latest game). */
@@ -254,7 +251,7 @@ export class SepoliaBackend implements Backend {
   /** Let `friend` watch your games: Zama ACL user-decryption delegation for this contract, 24 h. */
   async delegate(friend: string, progress: Progress) {
     progress("Delegating your view through Zama's ACL…");
-    const acl = new Contract(this.sdk.SepoliaConfig.aclContractAddress, ACL_ABI, this.signer);
+    const acl = new Contract(await aclAddress(this.eth), ACL_ABI, this.signer);
     const expiry = Math.floor(Date.now() / 1000) + 24 * 3600;
     await (await acl.delegateForUserDecryption(getAddress(friend), this.address, expiry)).wait();
   }

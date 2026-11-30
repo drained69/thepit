@@ -101,14 +101,16 @@ async function main() {
             await (await arena.finish(current, proof.abiEncodedClearValues, proof.decryptionProof)).wait();
             continue;
           }
-          const late = Date.now() / 1000 > Number(info.deadline);
+          // Deadlines are enforced with block time: judge them by the chain's clock.
+          const now = Number((await ethers.provider.getBlock("latest"))!.timestamp);
+          const late = now > Number(info.deadline);
           if (late && info.committed[side] && !info.committed[foe] && proof) {
             log(`duel #${current}: rival missed the deadline, claiming the timeout`);
             await (await arena.claimTimeout(current, proof.abiEncodedClearValues, proof.decryptionProof)).wait();
             continue;
           }
           // Seal right after the rival does (their turn then resolves at once); seal anyway near the deadline.
-          const nearDeadline = Number(info.deadline) - Date.now() / 1000 < 120;
+          const nearDeadline = Number(info.deadline) - now < 120;
           if (!info.committed[side] && (info.committed[foe] || nearDeadline)) {
             const h: string[] = await arena.sideHandles(current, side);
             const v: string[] = await arena.viewHandles(current, side);

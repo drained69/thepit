@@ -16,8 +16,7 @@ import {
   type Wallet,
 } from "./types";
 
-type Sdk = typeof import("@zama-fhe/relayer-sdk/web");
-type FhevmInstance = Awaited<ReturnType<Sdk["createInstance"]>>;
+import { CHAIN_ID, LOCAL, createFhe, type FhevmInstance } from "./fhe";
 type Clear = Readonly<Record<`0x${string}`, bigint | boolean | `0x${string}`>>;
 
 const ZERO = "0x0000000000000000000000000000000000000000000000000000000000000000";
@@ -64,8 +63,10 @@ export type DuelState = {
 };
 
 export class DuelBackend implements Backend {
-  readonly label = "Duel on Sepolia (encrypted with Zama FHEVM)";
+  readonly label = `Duel on ${LOCAL ? "a local FHEVM node" : "Sepolia"} (encrypted with Zama FHEVM)`;
   readonly kind = "duel" as const;
+  /** Latest block time seen (seconds); turn deadlines are compared against this. */
+  private now = 0;
   /** True once the duel has ended on-chain (proven finish, forfeit or draw). */
   get ended(): boolean {
     return (this.duel?.status ?? 0) >= STATUS.Over;
@@ -97,7 +98,7 @@ export class DuelBackend implements Backend {
     const eth = window.ethereum!;
     const provider = new BrowserProvider(eth);
     await provider.send("eth_requestAccounts", []);
-    if ((await provider.getNetwork()).chainId !== 11155111n) {
+    if ((await provider.getNetwork()).chainId !== CHAIN_ID) {
       progress("Switching to Sepolia…");
       await provider.send("wallet_switchEthereumChain", [{ chainId: "0xaa36a7" }]);
     }
@@ -107,9 +108,7 @@ export class DuelBackend implements Backend {
     this.embersAddress = getAddress(await this.arena.embers());
     this.embers = new Contract(this.embersAddress, EMBERS_ABI, this.signer);
     progress("Loading Zama FHE (WASM)…");
-    const sdk = await import("@zama-fhe/relayer-sdk/web");
-    await sdk.initSDK();
-    this.fhe = await sdk.createInstance({ ...sdk.SepoliaConfig, network: eth });
+    this.fhe = await createFhe(eth);
   }
 
   /** Your latest duel that is still open or active, if any (and not a different invite). */
@@ -169,10 +168,10 @@ export class DuelBackend implements Backend {
     await this.waitFor(
       async () => {
         const i = await this.info();
-        return i.turn > turn || i.status !== STATUS.Active || Date.now() / 1000 > i.deadline;
+        return i.turn > turn || i.status !== STATUS.Active || this.now > i.deadline;
       },
       () => {
-        const left = Math.max(0, Math.round(this.duel!.deadline - Date.now() / 1000));
+        const left = Math.max(0, Math.round(this.duel!.deadline - this.now));
         return `Orders sealed. Waiting for your rival's orders (${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left)…`;
       },
       progress,
@@ -280,7 +279,10 @@ export class DuelBackend implements Backend {
     d.committed = [i.committed[0], i.committed[1]];
     d.deadline = Number(i.deadline);
     d.rival = i.players[1 - d.side] === "0x0000000000000000000000000000000000000000" ? null : i.players[1 - d.side];
-    const late = d.status === STATUS.Active && Date.now() / 1000 > d.deadline;
+    // Deadlines are enforced with block time, so judge them by the chain's clock, not this computer's.
+    const block = await this.signer.provider!.getBlock("latest");
+    this.now = block ? Number(block.timestamp) : Date.now() / 1000;
+    const late = d.status === STATUS.Active && this.now > d.deadline;
     d.canClaim = late && d.committed[d.side] && !d.committed[1 - d.side];
     return { turn: Number(i.turn), status: d.status, deadline: d.deadline };
   }

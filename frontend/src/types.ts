@@ -47,15 +47,15 @@ export type Reveal = {
 
 export type Progress = (msg: string) => void;
 
-/** A fastest-victory record (on-chain in Sepolia mode, this browser in practice mode). */
+/** A fastest-victory record (on-chain). */
 export type HallRecord = { player: string; turns: number; difficulty: Difficulty; gameId: number };
 export type Stats = { finished: number; victories: number; defeats: number; survived: number; best: number | null };
 export type Hall = { records: HallRecord[]; mine: Stats; me: string };
 
 export interface Backend {
   readonly label: string;
-  /** practice: this browser · chain: solo on Sepolia · duel: player vs player on Sepolia */
-  readonly kind: "practice" | "chain" | "duel";
+  /** chain: solo on Sepolia · duel: player vs player on Sepolia */
+  readonly kind: "chain" | "duel";
   start(hq: Cell, s0: number, s1: number, difficulty: Difficulty, progress: Progress): Promise<Snapshot>;
   hall(progress: Progress): Promise<Hall>;
   play(o0: Order, o1: Order, progress: Progress): Promise<Snapshot>;

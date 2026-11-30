@@ -7,13 +7,14 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "build:single": "node scripts/build-single.mjs"
+    "test:ui": "node e2e/run-ui.mjs"
   },
   "dependencies": {
     "@zama-fhe/relayer-sdk": "0.4.1",
     "ethers": "^6.16.0"
   },
   "devDependencies": {
+    "@fhevm/mock-utils": "^0.4.2",
     "typescript": "^5.9.3",
     "vite": "^6.3.5"
   }
