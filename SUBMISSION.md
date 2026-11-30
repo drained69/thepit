@@ -45,9 +45,9 @@ npx hardhat vars set INFURA_API_KEY
 npx hardhat deploy --network sepolia
 ```
 
-Use `PRIVATE_KEY` for a wallet's private key, or `MNEMONIC` for a 12-word phrase instead. For the duel smoke test
-in step 3, also set `PRIVATE_KEY_2` to a second funded wallet. These values stay in Hardhat's variable store on
-your computer, never in the repo.
+Use `PRIVATE_KEY` for a wallet's private key, or `MNEMONIC` for a 12-word phrase instead. For the duel smoke test in
+step 3, also set `PRIVATE_KEY_2` to a second funded wallet. These values stay in Hardhat's variable store on your
+computer, never in the repo.
 
 Write down the three printed addresses: `Embers contract`, `ThePit contract` and `ThePitDuel contract`.
 
