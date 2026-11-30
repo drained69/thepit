@@ -182,6 +182,8 @@ function renderBoard() {
           }
         });
       }
+      // Only cells you can act on are tab stops, so the keyboard reaches the orders without crossing the board.
+      if (!cell.onclick) cell.tabIndex = -1;
       board.append(cell);
     }
   }
@@ -609,7 +611,23 @@ document.querySelectorAll<HTMLButtonElement>("#diffSeg button").forEach((b) => {
   };
 });
 const help = $<HTMLDialogElement>("help");
-document.querySelectorAll<HTMLElement>("[data-help]").forEach((b) => (b.onclick = () => help.showModal()));
+/** Whether the visitor has seen the rules, so the first-visit dialog never repeats what they already opened. */
+let helpSeen = false;
+const remember = () => {
+  helpSeen = true;
+  try {
+    localStorage.setItem("thepit.seenHelp", "1");
+  } catch {
+    /* storage unavailable: remembered for this page only */
+  }
+};
+document.querySelectorAll<HTMLElement>("[data-help]").forEach(
+  (b) =>
+    (b.onclick = () => {
+      remember();
+      help.showModal();
+    }),
+);
 // Page chrome: the fog in the hero, the nav that solidifies on scroll, and the live-contracts table.
 startHero($<HTMLCanvasElement>("heroFog"));
 const nav = $("nav");
@@ -633,8 +651,8 @@ try {
       ([e]) => {
         if (!e.isIntersecting) return;
         seen.disconnect();
-        if (!help.open && !state.backend) help.showModal();
-        localStorage.setItem("thepit.seenHelp", "1");
+        if (!helpSeen && !help.open && !state.backend) help.showModal();
+        remember();
       },
       { threshold: 0.3 },
     );
