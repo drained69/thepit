@@ -27,6 +27,13 @@ if (process.env.SOLCJS === "1") {
 const MNEMONIC: string = vars.get("MNEMONIC", "test test test test test test test test test test test junk");
 const INFURA_API_KEY: string = vars.get("INFURA_API_KEY", "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz");
 
+// Sepolia signers: a private key (`npx hardhat vars set PRIVATE_KEY`, plus optionally PRIVATE_KEY_2 for the
+// duel smoke test's second player) takes precedence over the MNEMONIC.
+const withPrefix = (k: string) => (k.startsWith("0x") ? k : `0x${k}`);
+const SEPOLIA_ACCOUNTS = vars.has("PRIVATE_KEY")
+  ? [vars.get("PRIVATE_KEY"), ...(vars.has("PRIVATE_KEY_2") ? [vars.get("PRIVATE_KEY_2")] : [])].map(withPrefix)
+  : { mnemonic: MNEMONIC, path: "m/44'/60'/0'/0/", count: 10 };
+
 const config: HardhatUserConfig = {
   defaultNetwork: "hardhat",
   namedAccounts: {
@@ -59,11 +66,7 @@ const config: HardhatUserConfig = {
       url: "http://localhost:8545",
     },
     sepolia: {
-      accounts: {
-        mnemonic: MNEMONIC,
-        path: "m/44'/60'/0'/0/",
-        count: 10,
-      },
+      accounts: SEPOLIA_ACCOUNTS,
       chainId: 11155111,
       url: `https://sepolia.infura.io/v3/${INFURA_API_KEY}`,
     },

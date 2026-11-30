@@ -40,10 +40,14 @@ The community vote means your X thread matters: it is where voters will find you
 You need a wallet with Sepolia ETH. About 0.3 ETH covers the deploy and plenty of turns.
 
 ```bash
-npx hardhat vars set MNEMONIC
+npx hardhat vars set PRIVATE_KEY
 npx hardhat vars set INFURA_API_KEY
 npx hardhat deploy --network sepolia
 ```
+
+Use `PRIVATE_KEY` for a wallet's private key, or `MNEMONIC` for a 12-word phrase instead. For the duel smoke test
+in step 3, also set `PRIVATE_KEY_2` to a second funded wallet. These values stay in Hardhat's variable store on
+your computer, never in the repo.
 
 Write down the three printed addresses: `Embers contract`, `ThePit contract` and `ThePitDuel contract`.
 

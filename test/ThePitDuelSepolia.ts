@@ -23,6 +23,10 @@ describe("ThePitDuelSepolia", function () {
     address = (await deployments.get("ThePitDuel")).address;
     duel = (await ethers.getContractAt("ThePitDuel", address)) as unknown as ThePitDuel;
     [alice, bob] = await ethers.getSigners();
+    if (!bob) {
+      console.warn("The duel smoke test needs a second account: npx hardhat vars set PRIVATE_KEY_2 (and fund it)");
+      this.skip();
+    }
     if ((await ethers.provider.getBalance(bob.address)) === 0n) {
       console.warn(`Fund the second account ${bob.address} with Sepolia ETH to run the duel smoke test`);
       this.skip();
