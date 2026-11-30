@@ -512,6 +512,13 @@ async function sealOnce() {
     if (alive(v)) state.ghosts[i] = { ...v, turn: next.turn };
   });
   chronicle(prev, next, orders);
+  if (isDuel() && (state.backend as DuelBackend).ended) {
+    // The duel ended on-chain while you waited (e.g. your rival claimed a timeout): show the proven result.
+    log("The duel has ended on-chain.", "gold");
+    state.phase = "over";
+    await finish();
+    return;
+  }
   if (isOver(next)) enterOver();
   render();
 }
@@ -555,6 +562,15 @@ async function finish() {
   if (!rv) return;
   state.reveal = rv;
   state.phase = "revealed";
+  // The proven on-chain outcome is authoritative (forfeits, simultaneous falls, draws).
+  $("overTitle").textContent = rv.outcome === "Survived" ? "You survived" : rv.outcome;
+  if (isDuel())
+    $("overText").textContent =
+      rv.outcome === "Victory"
+        ? "Proven on-chain: the duel is yours."
+        : rv.outcome === "Defeat"
+          ? "Proven on-chain: your rival won."
+          : "Proven on-chain: a draw. Wagers were refunded.";
   if (isDuel()) {
     log(`Final result: ${rv.outcome}. Your rival's throne was at ${cellName(rv.foeHq[0])}.`, "gold");
     const decoys = rv.foes.filter((f) => f.s === 0 && alive(f)).length;

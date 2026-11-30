@@ -65,6 +65,10 @@ export type DuelState = {
 export class DuelBackend implements Backend {
   readonly label = "Duel on Sepolia (encrypted with Zama FHEVM)";
   readonly kind = "duel" as const;
+  /** True once the duel has ended on-chain (proven finish, forfeit or draw). */
+  get ended(): boolean {
+    return (this.duel?.status ?? 0) >= STATUS.Over;
+  }
   duel: DuelState | null = null;
   private signer!: Signer;
   private user!: string;
@@ -151,7 +155,9 @@ export class DuelBackend implements Backend {
       () => `Waiting for a rival to join duel #${d.id}. Invite link: ${this.inviteLink()}`,
       progress,
     );
-    const turn = (await this.info()).turn;
+    const { turn, status } = await this.info();
+    // The duel may already be over (e.g. your rival claimed a timeout): show it instead of sealing.
+    if (status !== STATUS.Active) return this.snapshot(progress);
     progress("Encrypting your orders…");
     const enc = await this.fhe.createEncryptedInput(this.address, this.user).add8(o0).add8(o1).encrypt();
     progress("Sealing your orders…");
@@ -307,8 +313,11 @@ export class DuelBackend implements Backend {
       progress,
     );
     const n = (h: string) => Number(clear[h as `0x${string}`]);
-    const status = await this.fhe.publicDecrypt([...sh]);
-    const lost = (i: number) => Boolean(status.clearValues[sh[i] as `0x${string}`]);
+    // Before a rival joins, their "lost" flag does not exist yet (an unset handle): the relayer refuses
+    // to decrypt it, so only decrypt the flags that exist and read the missing one as "not lost".
+    const set = (sh as string[]).filter((h) => h !== ZERO);
+    const status = set.length ? await this.fhe.publicDecrypt(set) : { clearValues: {} as Clear };
+    const lost = (i: number) => sh[i] !== ZERO && Boolean(status.clearValues[sh[i] as `0x${string}`]);
     const rivalLost = lost(1 - d.side);
     return {
       turn,

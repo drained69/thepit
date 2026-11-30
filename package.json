@@ -79,7 +79,8 @@
     "deploy:localhost": "hardhat deploy --network localhost",
     "deploy:sepolia": "hardhat deploy --network sepolia",
     "verify:sepolia": "hardhat verify --network sepolia",
-    "balance": "node scripts/balance.mjs"
+    "balance": "node scripts/balance.mjs",
+    "e2e:local": "hardhat run scripts/e2e-local.ts --network localhost && hardhat run scripts/e2e-frontend.ts --network localhost"
   },
   "overrides": {
     "ws@>=7.0.0 <7.5.10": ">=7.5.10",

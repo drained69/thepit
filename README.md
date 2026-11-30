@@ -152,10 +152,21 @@ tests and the frontend build on every push.
 
 ```bash
 npm install
-npm test                                                  # mock FHEVM: 28 tests (solo + duel), about 3 minutes
+npm test                                                  # mock FHEVM: 29 tests (solo + duel), about 3 minutes
 npx hardhat test test/ThePitSepolia.ts --network sepolia  # one real encrypted turn on Sepolia
 npm run balance                                           # 20k simulated games per strategy
 ```
+
+**End to end over JSON-RPC.** Start a local node with Zama's FHEVM mock and deploy (`npx hardhat node`, then
+`npx hardhat deploy --network localhost`), then run `npm run e2e:local`. It does three things:
+
+1. **Checks the bindings.** Every contract call written in the frontend (`frontend/src/chain.ts`, `duel.ts`) must exist
+   in the compiled contracts with the same signature and return types.
+2. **Plays real games.** A full solo game (stake, scouting, proven finish, payout, Hall of Fame) and a full two-wallet
+   duel (wagers, sealed turns, proven finish, pot payout, records).
+3. **Runs the shipped frontend clients.** The real `DuelBackend` and `SepoliaBackend` drive a duel from both sides,
+   including the invite, an open duel, and a duel that ends while a player waits, plus a solo game watched by a
+   delegated spectator. Hardhat's `fhevm` object stands in for the browser SDK, since it has the same API.
 
 The mock suite contains:
 

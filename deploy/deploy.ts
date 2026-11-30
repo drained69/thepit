@@ -12,7 +12,10 @@ const func: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
   const pit = await deploy("ThePit", { from: deployer, args: [embers.address], log: true });
   const duel = await deploy("ThePitDuel", { from: deployer, args: [embers.address], log: true });
 
-  if (embers.newlyDeployed || pit.newlyDeployed) {
+  if (hre.network.name === "hardhat") {
+    // The in-process network has no FHEVM coprocessor, so FHE calls (like this encrypted mint) cannot run.
+    console.log("Skipping the Embers bankroll mint: use `npx hardhat node` + `--network localhost`, or Sepolia.");
+  } else if (embers.newlyDeployed || pit.newlyDeployed) {
     await execute("Embers", { from: deployer, log: true }, "mint", pit.address, BANKROLL);
   }
   console.log(`Embers contract: ${embers.address}`);

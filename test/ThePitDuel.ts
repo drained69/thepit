@@ -420,6 +420,20 @@ describe("ThePitDuel", function () {
     expect((await duel.recordOf(alice.address)).draws).to.eq(1n);
   });
 
+  it("one-sided wager: if only the loser staked, the winner still receives it", async function () {
+    this.timeout(0);
+    await fund(bob);
+    const id = await create(alice, 5, 0, 12, 0);
+    await join(id, bob, 0, 0, 3, 3);
+    await stake(id, bob, 30);
+    await aliceStormsThrone(id);
+    await (await finish(id)).wait();
+    expect((await duel.duelInfo(id)).outcome).to.eq(1n);
+    expect(await embers.confidentialBalanceOf(alice.address)).to.not.eq(ethers.ZeroHash);
+    expect(await balance(alice)).to.eq(30);
+    expect(await balance(bob)).to.eq(70);
+  });
+
   it("cancel: only the creator, only while open, and the stake comes back", async function () {
     await fund(alice);
     const id = await create(alice, 4, 1, 6, 6);
