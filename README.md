@@ -4,8 +4,15 @@
 
 Built on the Zama Protocol (FHEVM) for the Zama Developer Program, Season 5: Confidential Gaming.
 
-**Live:** _ThePit, ThePitDuel and Embers addresses on Sepolia and the hosted game link go here after deployment (see
-[SUBMISSION.md](SUBMISSION.md))._
+**Live on Sepolia:**
+
+| Contract                      | Address                                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| ThePit (solo)                 | [`0xD1603a1618f22953140357Fa8b337b6BB27268a8`](https://sepolia.etherscan.io/address/0xD1603a1618f22953140357Fa8b337b6BB27268a8) |
+| ThePitDuel (player vs player) | [`0x39c2E98423fd961B13950967c425927bA0ea120f`](https://sepolia.etherscan.io/address/0x39c2E98423fd961B13950967c425927bA0ea120f) |
+| Embers (ERC-7984 token)       | [`0x2dE0149476A9fA51DdE98751189833f813d3600A`](https://sepolia.etherscan.io/address/0x2dE0149476A9fA51DdE98751189833f813d3600A) |
+
+_Hosted game link, video and X thread: added once published._
 
 You command two armies and hide a throne in a 6×6 pit. Every position, every strength and every decision is an FHE
 ciphertext on Sepolia. You only ever see your own units and the enemies standing next to them. Capture the enemy throne
