@@ -1,7 +1,7 @@
 // The Sepolia and duel clients (with ethers and the Zama SDK) load only when a wallet button is used.
 import type { SepoliaBackend } from "./chain";
 import type { DuelBackend } from "./duel";
-import { chainAvailable, friendlyError } from "./env";
+import { chainAvailable, friendlyError, onPhone } from "./env";
 import { LOCAL } from "./fhe";
 import { startHero } from "./hero";
 import {
@@ -126,7 +126,6 @@ function renderBoard() {
       const cell = document.createElement("button");
       cell.type = "button";
       cell.className = "cell";
-      cell.setAttribute("role", "gridcell");
       cell.setAttribute("aria-label", cellName({ r, c }));
       const stack = document.createElement("div");
       stack.className = "stack";
@@ -695,6 +694,14 @@ $<HTMLButtonElement>("playChain").disabled = why !== null;
 $("chainNote").textContent =
   why ??
   `Every game is encrypted on ${LOCAL ? "a local FHEVM node" : "Sepolia"}: you need a wallet with a little ${LOCAL ? "test" : "Sepolia"} ETH. Contract ${PIT_ADDRESS!.slice(0, 6)}…${PIT_ADDRESS!.slice(-4)}.`;
+if (!window.ethereum && onPhone() && !LOCAL) {
+  // One tap reopens this exact page (invite links included) inside MetaMask's built-in browser.
+  const open = document.createElement("a");
+  open.className = "btn primary wide";
+  open.href = `https://metamask.app.link/dapp/${location.host}${location.pathname}${location.search}`;
+  open.textContent = "Open in MetaMask";
+  $("chainNote").after(open);
+}
 const duelWhy = chainAvailable(ARENA_ADDRESS);
 const duelBtn = $<HTMLButtonElement>("playDuel");
 duelBtn.textContent = INVITE ? `Join duel #${INVITE}` : "Duel a rival (Sepolia)";
@@ -869,4 +876,5 @@ window.addEventListener("keydown", (e) => {
 });
 
 render();
-log("Two warlords hide their thrones in the top half. Find them, take them, keep yours. Or duel a human rival.");
+if (!INVITE)
+  log("Two warlords hide their thrones in the top half. Find them, take them, keep yours. Or duel a human rival.");

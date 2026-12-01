@@ -9,7 +9,10 @@ declare global {
 
 export function chainAvailable(address: string | undefined): string | null {
   if (!address) return "No contract address configured (set VITE_PIT_ADDRESS or add ?pit=0x… to the URL).";
-  if (!window.ethereum) return "No browser wallet found. Install MetaMask (or similar) and switch to Sepolia.";
+  if (!window.ethereum)
+    return onPhone()
+      ? "Phone browsers have no wallet. Open this page in your wallet app's browser (for example MetaMask → Browser) to play."
+      : "No browser wallet found. Install MetaMask (or similar) and switch to Sepolia.";
   return null;
 }
 
@@ -70,4 +73,9 @@ export async function requireGas(user: string) {
     (await window.ethereum!.request({ method: "eth_getBalance", params: [user, "latest"] })) as string,
   );
   if (balance === 0n) throw Object.assign(new Error(NEED_GAS), { code: "INSUFFICIENT_FUNDS" });
+}
+
+/** A touch device without a desktop pointer: wallets live in their own apps there. */
+export function onPhone(): boolean {
+  return window.matchMedia?.("(pointer: coarse)").matches && !window.matchMedia("(pointer: fine)").matches;
 }

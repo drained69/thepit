@@ -56,423 +56,463 @@
       </div>
     </nav>
 
-    <header class="hero" id="top">
-      <canvas id="heroFog" class="hero-fog" aria-hidden="true"></canvas>
-      <div class="hero-content">
-        <div class="wrap">
-          <div class="hero-copy">
-            <p class="eyebrow">Zama Developer Program · Season 5 · Confidential gaming</p>
-            <h1><span>Nobody sees</span> <span>the whole map.</span></h1>
-            <div class="lockup">
-              <span class="lockup-brand">
-                <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-                  <rect class="ring" x="2.7" y="2.7" width="18.6" height="18.6" rx="5" fill="none" stroke-width="1.4" />
-                  <path class="grid" d="M9 2.7v18.6M15 2.7v18.6M2.7 9h18.6M2.7 15h18.6" stroke-width="1" />
-                  <rect class="core" x="15" y="15" width="6.3" height="6.3" />
-                </svg>
-                ThePit
-              </span>
-              <span class="x">sealed by</span>
-              <span class="zama">Zama FHEVM</span>
-            </div>
-          </div>
-        </div>
-      </div>
-      <span class="scroll-hint" aria-hidden="true">Scroll ↓</span>
-    </header>
-
-    <div class="hero-sub">
-      <div class="wrap">
-        <p class="hero-lead">
-          A fog-of-war strategy game where every position, strength and order is an encrypted ciphertext on Sepolia. You
-          see your own armies and whatever stands next to them. Not the House, not your rival, not even the developer
-          sees more.
-        </p>
-        <div class="actions">
-          <a class="btn" href="#play">Play now</a>
-          <button class="btn ghost" type="button" data-help>How to play</button>
-          <a class="btn ghost" href="https://github.com/drained69/zama">Read the code</a>
-        </div>
-      </div>
-    </div>
-
-    <div class="wrap">
-      <div class="strip-card">
-        <div class="strip-bar">
-          <span class="live">Sealed on Sepolia</span><span>6 × 6 pit · 2 armies · 1 hidden throne</span>
-        </div>
-        <div class="stats">
-          <div class="stat">
-            <p class="stat-k">Encrypted</p>
-            <p class="stat-v ok">100%</p>
-            <p class="stat-c">Every position, strength, order, wager and warlord decision.</p>
-          </div>
-          <div class="stat">
-            <p class="stat-k">Trusted servers</p>
-            <p class="stat-v">0</p>
-            <p class="stat-c">Duels resolve on chain. No referee, no game server.</p>
-          </div>
-          <div class="stat">
-            <p class="stat-k">Ways to play</p>
-            <p class="stat-v">3</p>
-            <p class="stat-c">Against the House, a duel with a friend, or whoever is waiting in the lobby.</p>
-          </div>
-          <div class="stat">
-            <p class="stat-k">Free embers</p>
-            <p class="stat-v">100</p>
-            <p class="stat-c">From the faucet, once per wallet, to stake on your descents and duels.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <section class="sec" id="play">
-      <div class="wrap">
-        <div class="sec-head">
-          <p class="eyebrow">Play</p>
-          <h2>Descend into the pit.</h2>
-          <p class="lead">
-            Every game here is the real one: positions, strengths and orders are ciphertexts on Sepolia. Bring a wallet
-            with a little Sepolia ETH (free from a
-            <a href="https://cloud.google.com/application/web3/faucet/ethereum/sepolia" target="_blank" rel="noopener"
-              >Sepolia faucet</a
-            >), then take on the House or a rival.
-          </p>
-        </div>
-
-        <div class="game">
-          <div class="game-bar">
-            <span class="live" id="mode">not started</span>
-            <span class="game-bar-r">
-              <span id="turn">turn –</span>
-              <button class="link-btn" type="button" data-help>Rules</button>
-            </span>
-          </div>
-          <div class="game-grid">
-            <section class="board-wrap">
-              <div id="board" class="board" role="grid" aria-label="The pit, 6 by 6"></div>
-              <div class="legend" aria-hidden="true">
-                <span><i class="lg mine"></i>Your army</span>
-                <span><i class="lg foe"></i>Enemy (strength hidden)</span>
-                <span id="lgIntel"><i class="lg intel"></i>Scouted</span>
-                <span><i class="lg ghost"></i>Last seen</span>
-                <span><i class="lg zone"></i><span id="lgZone">Throne zones</span></span>
+    <main id="main">
+      <header class="hero" id="top">
+        <canvas id="heroFog" class="hero-fog" aria-hidden="true"></canvas>
+        <div class="hero-content">
+          <div class="wrap">
+            <div class="hero-copy">
+              <p class="eyebrow">Zama Developer Program · Season 5 · Confidential gaming</p>
+              <h1><span>Nobody sees</span> <span>the whole map.</span></h1>
+              <div class="lockup">
+                <span class="lockup-brand">
+                  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+                    <rect
+                      class="ring"
+                      x="2.7"
+                      y="2.7"
+                      width="18.6"
+                      height="18.6"
+                      rx="5"
+                      fill="none"
+                      stroke-width="1.4"
+                    />
+                    <path class="grid" d="M9 2.7v18.6M15 2.7v18.6M2.7 9h18.6M2.7 15h18.6" stroke-width="1" />
+                    <rect class="core" x="15" y="15" width="6.3" height="6.3" />
+                  </svg>
+                  ThePit
+                </span>
+                <span class="x">sealed by</span>
+                <span class="zama">Zama FHEVM</span>
               </div>
-              <p id="hint" class="hint"></p>
-            </section>
+            </div>
+          </div>
+        </div>
+        <span class="scroll-hint" aria-hidden="true">Scroll ↓</span>
+      </header>
 
-            <aside class="side">
-              <section id="setup" class="panel">
-                <p class="eyebrow">Setup</p>
-                <h3>Hide your throne</h3>
-                <p>
-                  Click a cell in the bottom half. Split <b>12 strength</b> between two armies. An army with 0 is a
-                  <b>decoy</b>: on chain it looks exactly like a real one.
-                </p>
-                <div class="field">
-                  <span class="field-k">Strength split</span>
-                  <label class="split">
-                    <span>A <b id="sA">6</b></span>
-                    <input id="splitRange" type="range" min="0" max="12" value="6" aria-label="Strength of army A" />
-                    <span><b id="sB">6</b> B</span>
+      <div class="hero-sub">
+        <div class="wrap">
+          <p class="hero-lead">
+            A fog-of-war strategy game where every position, strength and order is an encrypted ciphertext on Sepolia.
+            You see your own armies and whatever stands next to them. Not the House, not your rival, not even the
+            developer sees more.
+          </p>
+          <div class="actions">
+            <a class="btn" href="#play">Play now</a>
+            <button class="btn ghost" type="button" data-help>How to play</button>
+            <a class="btn ghost" href="https://github.com/drained69/zama">Read the code</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="wrap">
+        <div class="strip-card">
+          <div class="strip-bar">
+            <span class="live">Sealed on Sepolia</span><span>6 × 6 pit · 2 armies · 1 hidden throne</span>
+          </div>
+          <div class="stats">
+            <div class="stat">
+              <p class="stat-k">Encrypted</p>
+              <p class="stat-v ok">100%</p>
+              <p class="stat-c">Every position, strength, order, wager and warlord decision.</p>
+            </div>
+            <div class="stat">
+              <p class="stat-k">Trusted servers</p>
+              <p class="stat-v">0</p>
+              <p class="stat-c">Duels resolve on chain. No referee, no game server.</p>
+            </div>
+            <div class="stat">
+              <p class="stat-k">Ways to play</p>
+              <p class="stat-v">3</p>
+              <p class="stat-c">Against the House, a duel with a friend, or whoever is waiting in the lobby.</p>
+            </div>
+            <div class="stat">
+              <p class="stat-k">Free embers</p>
+              <p class="stat-v">100</p>
+              <p class="stat-c">From the faucet, once per wallet, to stake on your descents and duels.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <section class="sec" id="play">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">Play</p>
+            <h2>Descend into the pit.</h2>
+            <p class="lead">
+              Every game here is the real one: positions, strengths and orders are ciphertexts on Sepolia. Bring a
+              wallet with a little Sepolia ETH (free from a
+              <a href="https://cloud.google.com/application/web3/faucet/ethereum/sepolia" target="_blank" rel="noopener"
+                >Sepolia faucet</a
+              >), then take on the House or a rival.
+            </p>
+          </div>
+
+          <div class="game">
+            <div class="game-bar">
+              <span class="live" id="mode">not started</span>
+              <span class="game-bar-r">
+                <span id="turn">turn –</span>
+                <button class="link-btn" type="button" data-help>Rules</button>
+              </span>
+            </div>
+            <div class="game-grid">
+              <section class="board-wrap">
+                <div id="board" class="board" role="group" aria-label="The pit, 6 by 6"></div>
+                <div class="legend" aria-hidden="true">
+                  <span><i class="lg mine"></i>Your army</span>
+                  <span><i class="lg foe"></i>Enemy (strength hidden)</span>
+                  <span id="lgIntel"><i class="lg intel"></i>Scouted</span>
+                  <span><i class="lg ghost"></i>Last seen</span>
+                  <span><i class="lg zone"></i><span id="lgZone">Throne zones</span></span>
+                </div>
+                <p id="hint" class="hint"></p>
+              </section>
+
+              <div class="side">
+                <section id="setup" class="panel">
+                  <p class="eyebrow">Setup</p>
+                  <h3>Hide your throne</h3>
+                  <p>
+                    Click a cell in the bottom half. Split <b>12 strength</b> between two armies. An army with 0 is a
+                    <b>decoy</b>: on chain it looks exactly like a real one.
+                  </p>
+                  <div class="field">
+                    <span class="field-k">Strength split</span>
+                    <label class="split">
+                      <span>A <b id="sA">6</b></span>
+                      <input id="splitRange" type="range" min="0" max="12" value="6" aria-label="Strength of army A" />
+                      <span><b id="sB">6</b> B</span>
+                    </label>
+                  </div>
+                  <div class="field">
+                    <span class="field-k">Difficulty</span>
+                    <div class="seg" id="diffSeg" role="radiogroup" aria-label="Difficulty">
+                      <button type="button" data-d="0" role="radio">Easy</button>
+                      <button type="button" data-d="1" role="radio">Normal</button>
+                      <button type="button" data-d="2" role="radio">Hard</button>
+                    </div>
+                  </div>
+                  <label class="field">
+                    <span class="field-k">Stake · embers, sealed</span>
+                    <input id="stakeInput" type="number" min="0" max="50" step="1" value="0" inputmode="numeric" />
+                    <span class="note"
+                      >Solo: victory pays 3×, surviving refunds, defeat loses it. Duel: the winner takes both
+                      stakes.</span
+                    >
                   </label>
-                </div>
-                <div class="field">
-                  <span class="field-k">Difficulty</span>
-                  <div class="seg" id="diffSeg" role="radiogroup" aria-label="Difficulty">
-                    <button type="button" data-d="0" role="radio">Easy</button>
-                    <button type="button" data-d="1" role="radio">Normal</button>
-                    <button type="button" data-d="2" role="radio">Hard</button>
+                  <div class="buttons">
+                    <button id="playChain" class="btn">Play on Sepolia</button>
+                    <button id="playDuel" class="btn ghost">Duel a rival (Sepolia)</button>
                   </div>
-                </div>
-                <label class="field">
-                  <span class="field-k">Stake · embers, sealed</span>
-                  <input id="stakeInput" type="number" min="0" max="50" step="1" value="0" inputmode="numeric" />
-                  <span class="note">Victory pays 3×, surviving refunds, defeat loses it.</span>
-                </label>
-                <div class="buttons">
-                  <button id="playChain" class="btn">Play on Sepolia</button>
-                  <button id="playDuel" class="btn ghost">Duel a rival (Sepolia)</button>
-                </div>
-                <p id="chainNote" class="note"></p>
-                <details class="watch" id="lobby">
-                  <summary>Join an open duel</summary>
-                  <p class="note">
-                    Duels waiting for a rival right now, including the sparring bot's. Pick one, hide your throne in the
-                    top half, then press Join.
+                  <p id="chainNote" class="note"></p>
+                  <details class="watch" id="lobby">
+                    <summary>Join an open duel</summary>
+                    <p class="note">
+                      Duels waiting for a rival right now, including the sparring bot's. Pick one, hide your throne in
+                      the top half, then press Join.
+                    </p>
+                    <button id="lobbyBtn" class="btn sm" type="button">Find open duels</button>
+                    <ul id="lobbyList" class="lobby"></ul>
+                  </details>
+                  <details class="watch">
+                    <summary>Watch a friend's game</summary>
+                    <p class="note">
+                      They must first press “Let a friend watch” with your address. You will see exactly their fog of
+                      war, decrypted through Zama's ACL delegation, and nothing more.
+                    </p>
+                    <div class="inline">
+                      <input id="watchInput" type="text" placeholder="0x… player address" spellcheck="false" />
+                      <button id="watchBtn" class="btn sm">Watch</button>
+                    </div>
+                  </details>
+                </section>
+
+                <section id="watching" class="panel hidden">
+                  <p class="eyebrow">Spectating</p>
+                  <h3>Read-only view</h3>
+                  <p>You see what the player sees, nothing of the House.</p>
+                  <button id="refresh" class="btn wide">Refresh view</button>
+                </section>
+
+                <section id="orders" class="panel hidden">
+                  <p class="eyebrow">Your move</p>
+                  <h3>Orders</h3>
+                  <div class="army-orders" id="armyOrders"></div>
+                  <div id="scoutBox" class="scout-box"></div>
+                  <button id="seal" class="btn wide">Seal orders</button>
+                  <p class="note keys">
+                    <kbd>1</kbd> <kbd>2</kbd> pick army · arrows set a move · <kbd>Space</kbd> hold · <kbd>Enter</kbd>
+                    seal
                   </p>
-                  <button id="lobbyBtn" class="btn sm" type="button">Find open duels</button>
-                  <ul id="lobbyList" class="lobby"></ul>
-                </details>
-                <details class="watch">
-                  <summary>Watch a friend's game</summary>
-                  <p class="note">
-                    They must first press “Let a friend watch” with your address. You will see exactly their fog of war,
-                    decrypted through Zama's ACL delegation, and nothing more.
-                  </p>
-                  <div class="inline">
-                    <input id="watchInput" type="text" placeholder="0x… player address" spellcheck="false" />
-                    <button id="watchBtn" class="btn sm">Watch</button>
+                </section>
+
+                <section id="over" class="panel hidden">
+                  <p class="eyebrow">The end</p>
+                  <h3 id="overTitle">The pit is quiet</h3>
+                  <p id="overText"></p>
+                  <button id="finish" class="btn wide">Prove the outcome &amp; lift the fog</button>
+                  <button id="again" class="btn wide hidden">Descend again</button>
+                </section>
+
+                <section id="wallet" class="panel hidden">
+                  <p class="eyebrow">Embers · ERC-7984 · confidential</p>
+                  <div class="total"><span>Balance</span><b id="balance">–</b></div>
+                  <div class="total sub">
+                    <span id="stakeLabel">Stake this descent</span><b id="stakeShown">none</b>
                   </div>
-                </details>
-              </section>
+                  <button id="claim" class="btn ghost wide hidden">Claim 100 embers (faucet)</button>
+                  <details id="share" class="watch hidden">
+                    <summary>Let a friend watch</summary>
+                    <div class="inline">
+                      <input id="friendInput" type="text" placeholder="0x… friend address" spellcheck="false" />
+                      <button id="friendBtn" class="btn sm">Allow</button>
+                    </div>
+                  </details>
+                </section>
 
-              <section id="watching" class="panel hidden">
-                <p class="eyebrow">Spectating</p>
-                <h3>Read-only view</h3>
-                <p>You see what the player sees, nothing of the House.</p>
-                <button id="refresh" class="btn wide">Refresh view</button>
-              </section>
+                <section class="panel" id="thronesPanel">
+                  <p class="eyebrow">Targets</p>
+                  <ul class="thrones">
+                    <li><span id="t0" class="dot"></span>West warlord <code>top-left 3×3</code></li>
+                    <li><span id="t1" class="dot"></span>East warlord <code>top-right 3×3</code></li>
+                  </ul>
+                </section>
 
-              <section id="orders" class="panel hidden">
-                <p class="eyebrow">Your move</p>
-                <h3>Orders</h3>
-                <div class="army-orders" id="armyOrders"></div>
-                <div id="scoutBox" class="scout-box"></div>
-                <button id="seal" class="btn wide">Seal orders</button>
-                <p class="note keys">
-                  <kbd>1</kbd> <kbd>2</kbd> pick army · arrows set a move · <kbd>Space</kbd> hold · <kbd>Enter</kbd>
-                  seal
-                </p>
-              </section>
-
-              <section id="over" class="panel hidden">
-                <p class="eyebrow">The end</p>
-                <h3 id="overTitle">The pit is quiet</h3>
-                <p id="overText"></p>
-                <button id="finish" class="btn wide">Prove the outcome &amp; lift the fog</button>
-                <button id="again" class="btn wide hidden">Descend again</button>
-              </section>
-
-              <section id="wallet" class="panel hidden">
-                <p class="eyebrow">Embers · ERC-7984 · confidential</p>
-                <div class="total"><span>Balance</span><b id="balance">–</b></div>
-                <div class="total sub"><span id="stakeLabel">Stake this descent</span><b id="stakeShown">none</b></div>
-                <button id="claim" class="btn ghost wide hidden">Claim 100 embers (faucet)</button>
-                <details id="share" class="watch hidden">
-                  <summary>Let a friend watch</summary>
-                  <div class="inline">
-                    <input id="friendInput" type="text" placeholder="0x… friend address" spellcheck="false" />
-                    <button id="friendBtn" class="btn sm">Allow</button>
-                  </div>
-                </details>
-              </section>
-
-              <section class="panel" id="thronesPanel">
-                <p class="eyebrow">Targets</p>
-                <ul class="thrones">
-                  <li><span id="t0" class="dot"></span>West warlord <code>top-left 3×3</code></li>
-                  <li><span id="t1" class="dot"></span>East warlord <code>top-right 3×3</code></li>
-                </ul>
-              </section>
-
-              <section class="panel">
-                <p class="eyebrow">Hall of fame <span id="hallScope" class="pill"></span></p>
-                <ol id="hall" class="hall"></ol>
-                <p id="myStats" class="note"></p>
-              </section>
-            </aside>
-          </div>
-          <div class="chronicle">
-            <p class="eyebrow">Chronicle</p>
-            <ul id="log" class="log"></ul>
+                <section class="panel">
+                  <p class="eyebrow">Hall of fame <span id="hallScope" class="pill"></span></p>
+                  <ol id="hall" class="hall"></ol>
+                  <p id="myStats" class="note"></p>
+                </section>
+              </div>
+            </div>
+            <div class="chronicle">
+              <p class="eyebrow">Chronicle</p>
+              <ul id="log" class="log" tabindex="0" aria-label="Chronicle of the game" aria-live="polite"></ul>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section class="sec" id="turn-loop" style="padding-top: 0">
-      <div class="wrap">
-        <div class="sec-head">
-          <p class="eyebrow">How a turn works</p>
-          <h2>Bluff, seal, collide.</h2>
-          <p class="lead">
-            Two warlords hide their thrones somewhere in the top half and each keeps a guard at home. Find them, take
-            them, keep yours. Everything you do is sealed before anyone moves.
+      <section class="sec" id="turn-loop" style="padding-top: 0">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">How a turn works</p>
+            <h2>Bluff, seal, collide.</h2>
+            <p class="lead">
+              Two warlords hide their thrones somewhere in the top half and each keeps a guard at home. Find them, take
+              them, keep yours. Everything you do is sealed before anyone moves.
+            </p>
+          </div>
+          <div class="steps">
+            <div class="step">
+              <div class="step-n">[ 01 ]</div>
+              <h3>Hide and split</h3>
+              <p>
+                Place your throne in the bottom half and split 12 strength between armies A and B. Give one zero and it
+                becomes a decoy nobody can tell apart.
+              </p>
+            </div>
+            <div class="step">
+              <div class="step-n">[ 02 ]</div>
+              <h3>Seal your orders</h3>
+              <p>
+                Each army gets one move or holds. Orders are encrypted in your browser and both sides move at the same
+                time, so nobody can react to the other.
+              </p>
+            </div>
+            <div class="step">
+              <div class="step-n">[ 03 ]</div>
+              <h3>Collide in the dark</h3>
+              <p>
+                Armies on one cell fight: the stronger survives with the difference, ties kill both. You only see
+                enemies next to your armies.
+              </p>
+            </div>
+            <div class="step">
+              <div class="step-n">[ 04 ]</div>
+              <h3>Take a throne</h3>
+              <p>
+                Stand a real army on both warlord thrones to win. Lose if a real enemy reaches yours. Then prove the
+                outcome and lift the fog on the whole map.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="sec" id="sealed" style="padding-top: 0">
+        <div class="wrap">
+          <div class="band">
+            <p class="eyebrow">What is sealed</p>
+            <h2>Fog of war without a referee.</h2>
+            <p class="lead">
+              Fog of war between strangers used to need a trusted server that sees everything. ThePit replaces it with
+              fully homomorphic encryption: the contract computes on ciphertexts and releases each player only their own
+              view.
+            </p>
+            <div class="flow">
+              <div class="fl">
+                <b>encrypt</b
+                ><span
+                  >Your throne, split and orders are encrypted in the browser with Zama's relayer SDK before they leave
+                  it.</span
+                ><code>commitOrders(id, euint8 o0, euint8 o1, proof)</code>
+              </div>
+              <div class="fl">
+                <b>resolve</b
+                ><span
+                  >Moves, battles and throne checks run under FHE. The second commit of a duel resolves both sides in
+                  one transaction.</span
+                ><code>resolve(id) → 13.3M HCU</code>
+              </div>
+              <div class="fl">
+                <b>see</b
+                ><span
+                  >Vision is computed as ciphertext and granted through the ACL to its owner only. A friend can watch by
+                  delegation.</span
+                ><code>viewHandles(id) → userDecrypt</code>
+              </div>
+              <div class="fl">
+                <b>prove</b
+                ><span
+                  >At the end the KMS signs the cleartexts. The contract checks the proof, pays the stakes and lifts the
+                  fog.</span
+                ><code>finish(id, cleartexts, proof)</code>
+              </div>
+            </div>
+            <p class="band-note">
+              Wagers are sealed too: stakes are confidential ERC-7984 embers, so you never learn how much your rival
+              risked. A duel that stalls forfeits after 15 minutes, and the claim must carry a KMS proof that no throne
+              has fallen yet.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="sec" id="modes" style="padding-top: 0">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">Three ways in</p>
+            <h2>Every one of them sealed.</h2>
+          </div>
+          <div class="steps three">
+            <div class="step">
+              <div class="step-n">solo · sepolia</div>
+              <h3>Against the House</h3>
+              <p>
+                Two encrypted warlords driven by encrypted randomness, three difficulties, scouting for 5 embers and an
+                on-chain Hall of Fame. Two transactions per turn.
+              </p>
+              <a href="#play">Play on Sepolia</a>
+            </div>
+            <div class="step">
+              <div class="step-n">duel · sepolia</div>
+              <h3>Duel a rival</h3>
+              <p>
+                Two people who trust neither each other nor anyone else. Share an invite link; each turn is one
+                transaction per player, and stalling forfeits after 15 minutes.
+              </p>
+              <a href="#play">Open a duel</a>
+            </div>
+            <div class="step">
+              <div class="step-n">lobby · on your own</div>
+              <h3>Join an open duel</h3>
+              <p>
+                No rival online? Open the lobby: a sparring bot keeps a duel waiting and seals its orders right after
+                yours. It decrypts only its own side, like any player.
+              </p>
+              <a href="#play">Find a duel</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="sec" id="live" style="padding-top: 0">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">What is live</p>
+            <h2>Everything here is real and callable.</h2>
+            <p class="lead">The game runs on these Sepolia contracts. Each row links to the contract itself.</p>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Surface</th>
+                  <th>Where</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr id="row-pit">
+                  <td>ThePit · solo vs the House</td>
+                  <td class="addr">
+                    <a
+                      href="https://sepolia.etherscan.io/address/0xA3a7A1b757ED3c9a591AC192dAF4463cf92E5E31"
+                      target="_blank"
+                      rel="noopener"
+                      ><code>0xA3a7…5E31</code></a
+                    >
+                    · Sepolia
+                  </td>
+                  <td><span class="pill ok">live</span></td>
+                </tr>
+                <tr id="row-duel">
+                  <td>ThePitDuel · player vs player</td>
+                  <td class="addr">
+                    <a
+                      href="https://sepolia.etherscan.io/address/0x39c2E98423fd961B13950967c425927bA0ea120f"
+                      target="_blank"
+                      rel="noopener"
+                      ><code>0x39c2…120f</code></a
+                    >
+                    · Sepolia
+                  </td>
+                  <td><span class="pill ok">live</span></td>
+                </tr>
+                <tr>
+                  <td>Embers · ERC-7984 confidential token</td>
+                  <td class="addr" id="embersAddr">
+                    <a
+                      href="https://sepolia.etherscan.io/address/0x2dE0149476A9fA51DdE98751189833f813d3600A"
+                      target="_blank"
+                      rel="noopener"
+                      ><code>0x2dE0…600A</code></a
+                    >
+                    · Sepolia
+                  </td>
+                  <td><span class="pill">faucet · 100</span></td>
+                </tr>
+                <tr>
+                  <td>Source code</td>
+                  <td><a href="https://github.com/drained69/zama">github.com/drained69/zama</a></td>
+                  <td><span class="pill">BSD-3-Clause-Clear</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note">
+            These are the contracts you play against: open any address on Etherscan and every game and duel is there, as
+            ciphertext. Nothing on this page is simulated.
           </p>
         </div>
-        <div class="steps">
-          <div class="step">
-            <div class="step-n">[ 01 ]</div>
-            <h3>Hide and split</h3>
-            <p>
-              Place your throne in the bottom half and split 12 strength between armies A and B. Give one zero and it
-              becomes a decoy nobody can tell apart.
-            </p>
-          </div>
-          <div class="step">
-            <div class="step-n">[ 02 ]</div>
-            <h3>Seal your orders</h3>
-            <p>
-              Each army gets one move or holds. Orders are encrypted in your browser and both sides move at the same
-              time, so nobody can react to the other.
-            </p>
-          </div>
-          <div class="step">
-            <div class="step-n">[ 03 ]</div>
-            <h3>Collide in the dark</h3>
-            <p>
-              Armies on one cell fight: the stronger survives with the difference, ties kill both. You only see enemies
-              next to your armies.
-            </p>
-          </div>
-          <div class="step">
-            <div class="step-n">[ 04 ]</div>
-            <h3>Take a throne</h3>
-            <p>
-              Stand a real army on both warlord thrones to win. Lose if a real enemy reaches yours. Then prove the
-              outcome and lift the fog on the whole map.
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
+      </section>
 
-    <section class="sec" id="sealed" style="padding-top: 0">
-      <div class="wrap">
-        <div class="band">
-          <p class="eyebrow">What is sealed</p>
-          <h2>Fog of war without a referee.</h2>
-          <p class="lead">
-            Fog of war between strangers used to need a trusted server that sees everything. ThePit replaces it with
-            fully homomorphic encryption: the contract computes on ciphertexts and releases each player only their own
-            view.
-          </p>
-          <div class="flow">
-            <div class="fl">
-              <b>encrypt</b
-              ><span
-                >Your throne, split and orders are encrypted in the browser with Zama's relayer SDK before they leave
-                it.</span
-              ><code>commitOrders(id, euint8 o0, euint8 o1, proof)</code>
-            </div>
-            <div class="fl">
-              <b>resolve</b
-              ><span
-                >Moves, battles and throne checks run under FHE. The second commit of a duel resolves both sides in one
-                transaction.</span
-              ><code>resolve(id) → 13.3M HCU</code>
-            </div>
-            <div class="fl">
-              <b>see</b
-              ><span
-                >Vision is computed as ciphertext and granted through the ACL to its owner only. A friend can watch by
-                delegation.</span
-              ><code>viewHandles(id) → userDecrypt</code>
-            </div>
-            <div class="fl">
-              <b>prove</b
-              ><span
-                >At the end the KMS signs the cleartexts. The contract checks the proof, pays the stakes and lifts the
-                fog.</span
-              ><code>finish(id, cleartexts, proof)</code>
-            </div>
-          </div>
-          <p class="band-note">
-            Wagers are sealed too: stakes are confidential ERC-7984 embers, so you never learn how much your rival
-            risked. A duel that stalls forfeits after 15 minutes, and the claim must carry a KMS proof that no throne
-            has fallen yet.
-          </p>
-        </div>
-      </div>
-    </section>
-
-    <section class="sec" id="modes" style="padding-top: 0">
-      <div class="wrap">
-        <div class="sec-head">
-          <p class="eyebrow">Three ways in</p>
-          <h2>Every one of them sealed.</h2>
-        </div>
-        <div class="steps three">
-          <div class="step">
-            <div class="step-n">solo · sepolia</div>
-            <h3>Against the House</h3>
-            <p>
-              Two encrypted warlords driven by encrypted randomness, three difficulties, scouting for 5 embers and an
-              on-chain Hall of Fame. Two transactions per turn.
-            </p>
-            <a href="#play">Play on Sepolia</a>
-          </div>
-          <div class="step">
-            <div class="step-n">duel · sepolia</div>
-            <h3>Duel a rival</h3>
-            <p>
-              Two people who trust neither each other nor anyone else. Share an invite link; each turn is one
-              transaction per player, and stalling forfeits after 15 minutes.
-            </p>
-            <a href="#play">Open a duel</a>
-          </div>
-          <div class="step">
-            <div class="step-n">lobby · on your own</div>
-            <h3>Join an open duel</h3>
-            <p>
-              No rival online? Open the lobby: a sparring bot keeps a duel waiting and seals its orders right after
-              yours. It decrypts only its own side, like any player.
-            </p>
-            <a href="#play">Find a duel</a>
+      <section class="wrap">
+        <div class="cta">
+          <p class="eyebrow">Try it</p>
+          <h2>Hide your throne. Trust no one.</h2>
+          <p class="lead">Bring a wallet with a little Sepolia ETH. No rival online? The lobby has one waiting.</p>
+          <div class="actions">
+            <a class="btn" href="#play">Descend</a>
+            <button class="btn ghost" type="button" data-help>Read the rules</button>
           </div>
         </div>
-      </div>
-    </section>
-
-    <section class="sec" id="live" style="padding-top: 0">
-      <div class="wrap">
-        <div class="sec-head">
-          <p class="eyebrow">What is live</p>
-          <h2>Everything here is real and callable.</h2>
-          <p class="lead">The game runs on these Sepolia contracts. Each row links to the contract itself.</p>
-        </div>
-        <div class="tbl-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Surface</th>
-                <th>Where</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr id="row-pit">
-                <td>ThePit · solo vs the House</td>
-                <td class="addr">pending deployment</td>
-                <td><span class="pill soon">deploying</span></td>
-              </tr>
-              <tr id="row-duel">
-                <td>ThePitDuel · player vs player</td>
-                <td class="addr">pending deployment</td>
-                <td><span class="pill soon">deploying</span></td>
-              </tr>
-              <tr>
-                <td>Embers · ERC-7984 confidential token</td>
-                <td class="addr" id="embersAddr">read from <code>ThePit.embers()</code></td>
-                <td><span class="pill">faucet · 100</span></td>
-              </tr>
-              <tr>
-                <td>Source code</td>
-                <td><a href="https://github.com/drained69/zama">github.com/drained69/zama</a></td>
-                <td><span class="pill">BSD-3-Clause-Clear</span></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="note">
-          These are the contracts you play against: open any address on Etherscan and every game and duel is there, as
-          ciphertext. Nothing on this page is simulated.
-        </p>
-      </div>
-    </section>
-
-    <section class="wrap">
-      <div class="cta">
-        <p class="eyebrow">Try it</p>
-        <h2>Hide your throne. Trust no one.</h2>
-        <p class="lead">Bring a wallet with a little Sepolia ETH. No rival online? The lobby has one waiting.</p>
-        <div class="actions">
-          <a class="btn" href="#play">Descend</a>
-          <button class="btn ghost" type="button" data-help>Read the rules</button>
-        </div>
-      </div>
-    </section>
+      </section>
+    </main>
 
     <footer>
       <div class="wrap">
@@ -489,7 +529,7 @@
             <p class="f-b">Fog of war where even the developer can't see the map.</p>
           </div>
           <div class="f-col">
-            <h4>Play</h4>
+            <h3>Play</h3>
             <ul>
               <li><a href="#play">Solo</a></li>
               <li><a href="#modes">Solo and duel</a></li>
@@ -497,7 +537,7 @@
             </ul>
           </div>
           <div class="f-col">
-            <h4>Build</h4>
+            <h3>Build</h3>
             <ul>
               <li><a href="https://github.com/drained69/zama">Source</a></li>
               <li><a href="#sealed">What is sealed</a></li>
@@ -505,7 +545,7 @@
             </ul>
           </div>
           <div class="f-col">
-            <h4>Zama</h4>
+            <h3>Zama</h3>
             <ul>
               <li><a href="https://docs.zama.ai/protocol">Protocol docs</a></li>
               <li><a href="https://www.zama.ai">zama.ai</a></li>

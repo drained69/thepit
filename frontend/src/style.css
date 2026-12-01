@@ -886,7 +886,7 @@ footer {
   margin-top: 12px;
   color: var(--muted);
 }
-.f-col h4 {
+.f-col h3 {
   font-family: var(--mono);
   font-size: 12px;
   letter-spacing: 0.02em;
@@ -1856,4 +1856,69 @@ input[type="range"]:active::-webkit-slider-thumb {
 .lobby a:hover,
 .lobby a:focus-visible {
   color: var(--green-text);
+}
+
+/* ---- audit round 2 ---- */
+/* Comfortable tap targets for small controls (WCAG 2.5.8). */
+.nav-links a:not(.nav-cta) {
+  display: inline-block;
+  padding: 6px 2px;
+}
+.game .link-btn,
+.f-col .link-btn {
+  padding: 6px 0;
+}
+.watch summary {
+  min-height: 32px;
+}
+/* The turn-loop cards: less empty space above the title on phones. */
+@media (max-width: 560px) {
+  .step h3 {
+    margin-top: 18px;
+  }
+}
+/* The contracts table becomes stacked rows on phones instead of scrolling sideways. */
+@media (max-width: 640px) {
+  .tbl-wrap table {
+    min-width: 0;
+  }
+  .tbl-wrap thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .tbl-wrap tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .tbl-wrap tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .tbl-wrap tbody td {
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .tbl-wrap tbody td:first-child {
+    grid-column: 1 / -1;
+    font-weight: 500;
+  }
+  .tbl-wrap .addr {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .tbl-wrap tbody tr:hover td {
+    background: none;
+  }
+}
+
+/* The hidden attribute always wins over component display rules. */
+[hidden] {
+  display: none !important;
 }

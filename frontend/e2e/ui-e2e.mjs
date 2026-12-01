@@ -87,6 +87,22 @@ async function closeHelp(page) {
 async function shot(page, name) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   if (overflow > 0) throw new Error(`${name}: page scrolls sideways by ${overflow}px`);
+  if (process.env.AXE_PATH) {
+    // Optional accessibility check of each game state (axe-core), e.g. AXE_PATH=node_modules/axe-core/axe.min.js.
+    await page.waitForTimeout(700); // let fade-in animations finish, or contrast is measured mid-fade
+    await page.addScriptTag({ path: process.env.AXE_PATH });
+    const found = await page.evaluate(async () =>
+      // eslint-disable-next-line no-undef
+      (await axe.run(document, { resultTypes: ["violations"] })).violations.map(
+        (v) =>
+          `${v.impact} ${v.id} [${v.nodes
+            .map((n) => n.target.join(" "))
+            .slice(0, 3)
+            .join(" | ")}]`,
+      ),
+    );
+    if (found.length) console.log(`      a11y ${name}: ${found.join("; ")}`);
+  }
   if (!process.env.SHOT_DIR) return;
   await page.locator(".game").screenshot({ path: `${process.env.SHOT_DIR}/${name}.png` });
 }
@@ -273,11 +289,17 @@ async function play(browser) {
   await m.getByRole("button", { name: "Play on Sepolia" }).click();
   await m.locator("#orders").waitFor({ timeout: 240_000 });
   await idle(m);
+  const phoneTurn = await turnOf(m); // reruns on the same node resume this wallet's earlier game
   await m.locator("#armyOrders button[title='north']").first().tap();
   await m.locator("#seal").tap();
-  await m.waitForFunction(() => /turn 1/.test(document.querySelector("#turn")?.textContent ?? ""), null, {
-    timeout: 240_000,
-  });
+  await m.waitForFunction(
+    (b) => {
+      const t = document.querySelector("#turn")?.textContent?.match(/turn (\d+)/);
+      return (t && Number(t[1]) > b) || !document.querySelector("#over")?.classList.contains("hidden");
+    },
+    phoneTurn,
+    { timeout: 240_000 },
+  );
   await idle(m);
   await shot(m, "13-phone-playing");
   ok(`on a phone: tapped a move and sealed it → ${await m.locator("#turn").textContent()}, no sideways scrolling`);
