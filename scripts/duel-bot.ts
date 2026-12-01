@@ -6,15 +6,18 @@
 //   npx hardhat run scripts/duel-bot.ts --network sepolia
 //
 // Env: BOT_POLL_MS (default 15000), BOT_MAX_DUELS (stop after this many finished duels, default unlimited),
-//      BOT_OPEN (set to 0 to only join others' duels, never open one).
+//      BOT_OPEN (set to 0 to only join others' duels, never open one), BOT_RUN_MINUTES (exit after this long, so a
+//      scheduled CI job can hand over to the next one), DUEL_ADDRESS (defaults to the live arena on Sepolia).
 import { Contract, ZeroHash } from "ethers";
-import { deployments, ethers, fhevm } from "hardhat";
+import { deployments, ethers, fhevm, network } from "hardhat";
 import { FhevmType } from "@fhevm/hardhat-plugin";
 
 const POLL = Number(process.env.BOT_POLL_MS ?? 15000);
 const MAX_DUELS = Number(process.env.BOT_MAX_DUELS ?? Infinity);
 const OPEN = (process.env.BOT_OPEN ?? "1") !== "0";
+const STOP_AT = Date.now() + Number(process.env.BOT_RUN_MINUTES ?? Infinity) * 60_000;
 const DEAD = 31;
+const LIVE_ARENA = "0x39c2E98423fd961B13950967c425927bA0ea120f";
 const Status = { Open: 0, Active: 1, Over: 2, Cancelled: 3 };
 
 type Cell = { r: number; c: number };
@@ -27,7 +30,12 @@ async function main() {
   await fhevm.initializeCLIApi();
   const signers = await ethers.getSigners();
   const bot = signers.length > 1 ? signers[1] : signers[0];
-  const address = (await deployments.get("ThePitDuel")).address;
+  // The arena: DUEL_ADDRESS, else this machine's deployment, else the live ThePit arena on Sepolia.
+  const address =
+    process.env.DUEL_ADDRESS ??
+    (await deployments.getOrNull("ThePitDuel"))?.address ??
+    (network.name === "sepolia" ? LIVE_ARENA : undefined);
+  if (!address) throw new Error("No ThePitDuel deployment: deploy first or set DUEL_ADDRESS");
   const arena = (await ethers.getContractAt("ThePitDuel", address, bot)) as unknown as Contract;
   log(`ThePit sparring bot ${bot.address} on duel arena ${address}`);
 
@@ -47,7 +55,7 @@ async function main() {
   let current: bigint | null = null;
   let target: Cell | null = null;
 
-  for (;;) {
+  while (Date.now() < STOP_AT) {
     try {
       if (current === null) {
         const mine = await arena.latestDuelOf(bot.address);

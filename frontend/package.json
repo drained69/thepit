@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:ui": "node e2e/run-ui.mjs"
+    "test:ui": "node e2e/run-ui.mjs",
+    "test:live": "vite build && node e2e/run-live.mjs"
   },
   "dependencies": {
     "@zama-fhe/relayer-sdk": "0.4.1",

@@ -94,16 +94,14 @@
             <p class="stat-c">Duels resolve on chain. No referee, no game server.</p>
           </div>
           <div class="stat">
-            <p class="stat-k">Contract tests</p>
-            <p class="stat-v">30</p>
-            <p class="stat-c">
-              Each encrypted turn checked against the plain rules; the UI is played in a browser on every push.
-            </p>
+            <p class="stat-k">Ways to play</p>
+            <p class="stat-v">3</p>
+            <p class="stat-c">Against the House, a duel with a friend, or whoever is waiting in the lobby.</p>
           </div>
           <div class="stat">
-            <p class="stat-k">Simulated games</p>
-            <p class="stat-v">20,000</p>
-            <p class="stat-c">Per difficulty, to tune the House's warlords.</p>
+            <p class="stat-k">Free embers</p>
+            <p class="stat-v">100</p>
+            <p class="stat-c">From the faucet, once per wallet, to stake on your descents and duels.</p>
           </div>
         </div>
       </div>
@@ -116,7 +114,10 @@
           <h2>Descend into the pit.</h2>
           <p class="lead">
             Every game here is the real one: positions, strengths and orders are ciphertexts on Sepolia. Bring a wallet
-            with a little Sepolia ETH, then take on the House or a rival.
+            with a little Sepolia ETH (free from a
+            <a href="https://cloud.google.com/application/web3/faucet/ethereum/sepolia" target="_blank" rel="noopener"
+              >Sepolia faucet</a
+            >), then take on the House or a rival.
           </p>
         </div>
 
@@ -400,7 +401,7 @@
         <div class="sec-head">
           <p class="eyebrow">What is live</p>
           <h2>Everything here is real and callable.</h2>
-          <p class="lead">Addresses fill in from this build's configuration. Each row links to the thing itself.</p>
+          <p class="lead">The game runs on these Sepolia contracts. Each row links to the contract itself.</p>
         </div>
         <div class="tbl-wrap">
           <table>
@@ -428,7 +429,7 @@
                 <td><span class="pill">faucet · 100</span></td>
               </tr>
               <tr>
-                <td>Source, tests, CI</td>
+                <td>Source code</td>
                 <td><a href="https://github.com/drained69/zama">github.com/drained69/zama</a></td>
                 <td><span class="pill">BSD-3-Clause-Clear</span></td>
               </tr>
@@ -436,9 +437,8 @@
           </table>
         </div>
         <p class="note">
-          30 contract tests on Zama's mock, including differential tests of every encrypted turn against plain rules. On
-          every push CI also plays this page in a browser, solo and duel, against a local FHEVM node. The solo game was
-          played live on Sepolia.
+          These are the contracts you play against: open any address on Etherscan and every game and duel is there, as
+          ciphertext. Nothing on this page is simulated.
         </p>
       </div>
     </section>

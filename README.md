@@ -183,6 +183,14 @@ its own side, like any player.
 npm run bot
 ```
 
+Or let GitHub run it: add a repository secret `BOT_PRIVATE_KEY` (a throwaway wallet with a little Sepolia ETH) and the
+**Sparring bot** workflow (`.github/workflows/sparring-bot.yml`) keeps the bot online in roughly five-hour shifts. Start
+the first shift from the Actions tab with **Run workflow**.
+
+`npm run test:live` in `frontend/` checks the real site against the live Sepolia contracts with a fresh, unfunded
+wallet: the page loads the deployed addresses, reads the lobby, tells a player without ETH what to do, and Zama's
+relayer encrypts an input that the live contract accepts. Nothing is spent.
+
 ### 3. Play the real UI on a laptop (local FHEVM node)
 
 The frontend can run against a local Hardhat node with Zama's mock instead of Sepolia (`VITE_FHEVM=local`; the mock is

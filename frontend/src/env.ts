@@ -12,3 +12,62 @@ export function chainAvailable(address: string | undefined): string | null {
   if (!window.ethereum) return "No browser wallet found. Install MetaMask (or similar) and switch to Sepolia.";
   return null;
 }
+
+/** Get the wallet onto Sepolia: switch, or add Sepolia first if the wallet does not know it yet. */
+export async function ensureSepolia(eth: Eip1193Provider, chainId: bigint) {
+  const current = BigInt((await eth.request({ method: "eth_chainId" })) as string);
+  if (current === chainId) return;
+  const hex = `0x${chainId.toString(16)}`;
+  try {
+    await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hex }] });
+  } catch (e) {
+    if ((e as { code?: number }).code !== 4902 || chainId !== 11155111n) throw e;
+    await eth.request({
+      method: "wallet_addEthereumChain",
+      params: [
+        {
+          chainId: hex,
+          chainName: "Sepolia",
+          nativeCurrency: { name: "Sepolia ETH", symbol: "ETH", decimals: 18 },
+          rpcUrls: ["https://ethereum-sepolia-rpc.publicnode.com"],
+          blockExplorerUrls: ["https://sepolia.etherscan.io"],
+        },
+      ],
+    });
+  }
+}
+
+export const NEED_GAS =
+  "Your wallet has no Sepolia ETH for gas. Get some free from a Sepolia faucet (the link is above the game), then try again.";
+
+/** Turn wallet and RPC errors into a sentence a player can act on. */
+export function friendlyError(e: unknown): string {
+  const err = e as {
+    code?: number | string;
+    shortMessage?: string;
+    message?: string;
+    info?: { error?: { code?: number } };
+  };
+  const text = `${err.shortMessage ?? ""} ${err.message ?? ""}`;
+  if (
+    err.code === "ACTION_REJECTED" ||
+    err.code === 4001 ||
+    err.info?.error?.code === 4001 ||
+    /user (rejected|denied)/i.test(text)
+  )
+    return "You cancelled that in your wallet. Nothing was sent.";
+  if (err.code === "INSUFFICIENT_FUNDS" || /insufficient funds/i.test(text)) return NEED_GAS;
+  if (/relayer|fetch failed|Failed to fetch|NetworkError/i.test(text))
+    return "Could not reach Zama's relayer or the Sepolia network. Check your connection and try again.";
+  if (err.code === 4902 || /Unrecognized chain|unknown chain/i.test(text))
+    return "Your wallet could not switch to Sepolia. Add the Sepolia network in your wallet and try again.";
+  return `Error: ${err.shortMessage ?? err.message ?? String(e)}`;
+}
+
+/** Stop before encrypting anything when the wallet cannot pay for the transaction. */
+export async function requireGas(user: string) {
+  const balance = BigInt(
+    (await window.ethereum!.request({ method: "eth_getBalance", params: [user, "latest"] })) as string,
+  );
+  if (balance === 0n) throw Object.assign(new Error(NEED_GAS), { code: "INSUFFICIENT_FUNDS" });
+}

@@ -1,0 +1,46 @@
+name: Sparring bot
+
+# Keeps a duel open in the live Sepolia lobby, so anyone who arrives alone can play a real duel, and plays its turns.
+# Each run lasts about 5 hours and the schedule starts the next one, so the bot is (almost) always there.
+#
+# Setup (once): Settings → Secrets and variables → Actions → New repository secret
+#   BOT_PRIVATE_KEY   a throwaway wallet's key, funded with a little Sepolia ETH (never a wallet with real funds)
+#   SEPOLIA_RPC_URL   optional; defaults to a public Sepolia RPC
+# Without BOT_PRIVATE_KEY the job does nothing.
+
+on:
+  schedule:
+    - cron: "17 */5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: sparring-bot
+  cancel-in-progress: false
+
+jobs:
+  bot:
+    name: Play duels on Sepolia
+    runs-on: ubuntu-latest
+    timeout-minutes: 320
+    env:
+      HAS_KEY: ${{ secrets.BOT_PRIVATE_KEY != '' }}
+    steps:
+      - name: Skip without a bot key
+        if: env.HAS_KEY != 'true'
+        run: echo "Add the BOT_PRIVATE_KEY secret to run the sparring bot."
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+      - uses: actions/setup-node@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - if: env.HAS_KEY == 'true'
+        run: npm ci
+      - name: Run the bot for about 5 hours
+        if: env.HAS_KEY == 'true'
+        env:
+          HARDHAT_VAR_PRIVATE_KEY: ${{ secrets.BOT_PRIVATE_KEY }}
+          HARDHAT_VAR_SEPOLIA_RPC_URL: ${{ secrets.SEPOLIA_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com' }}
+          BOT_RUN_MINUTES: "295"
+        run: npx hardhat run scripts/duel-bot.ts --network sepolia

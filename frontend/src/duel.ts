@@ -1,6 +1,6 @@
 // Duel mode on Sepolia: two players, one pit, sealed simultaneous orders. Each wallet decrypts only its
 // own side and what its own armies can see; nothing else about the rival is ever readable until the end.
-import "./env";
+import { ensureSepolia, requireGas } from "./env";
 import { BrowserProvider, Contract, getAddress, hexlify, type Signer } from "ethers";
 import {
   DEAD,
@@ -98,10 +98,8 @@ export class DuelBackend implements Backend {
     const eth = window.ethereum!;
     const provider = new BrowserProvider(eth);
     await provider.send("eth_requestAccounts", []);
-    if ((await provider.getNetwork()).chainId !== CHAIN_ID) {
-      progress("Switching to Sepolia…");
-      await provider.send("wallet_switchEthereumChain", [{ chainId: "0xaa36a7" }]);
-    }
+    progress("Checking the network…");
+    await ensureSepolia(eth, CHAIN_ID);
     this.signer = await new BrowserProvider(eth).getSigner();
     this.user = getAddress(await this.signer.getAddress());
     this.arena = new Contract(this.address, DUEL_ABI, this.signer);
@@ -121,6 +119,7 @@ export class DuelBackend implements Backend {
   }
 
   async start(hq: Cell, s0: number, s1: number, _d: Difficulty, progress: Progress): Promise<Snapshot> {
+    await requireGas(this.user);
     progress("Encrypting your throne and strengths…");
     const enc = await this.fhe
       .createEncryptedInput(this.address, this.user)
@@ -246,6 +245,7 @@ export class DuelBackend implements Backend {
   }
 
   async claim(progress: Progress): Promise<Wallet> {
+    await requireGas(this.user);
     progress("Claiming 100 embers from the faucet…");
     await (await this.embers.claim()).wait();
     return this.wallet(progress);

@@ -1,7 +1,7 @@
 // The Sepolia and duel clients (with ethers and the Zama SDK) load only when a wallet button is used.
 import type { SepoliaBackend } from "./chain";
 import type { DuelBackend } from "./duel";
-import { chainAvailable } from "./env";
+import { chainAvailable, friendlyError } from "./env";
 import { LOCAL } from "./fhe";
 import { startHero } from "./hero";
 import {
@@ -463,8 +463,7 @@ async function run<T>(fn: () => Promise<T>): Promise<T | undefined> {
     return await fn();
   } catch (e) {
     console.error(e);
-    const msg = (e as { shortMessage?: string; message?: string }).shortMessage ?? (e as Error).message ?? String(e);
-    log(`Error: ${msg}`, "bad");
+    log(friendlyError(e), "bad");
     return undefined;
   } finally {
     busy(null);

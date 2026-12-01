@@ -1,7 +1,7 @@
 // Sepolia mode: the real game. Every position, strength and warlord decision lives on-chain as an
 // FHE ciphertext. This tab only ever decrypts what the contract's ACL grants to your wallet (or, in
 // spectator mode, what a player delegated to you through Zama's ACL).
-import "./env";
+import { ensureSepolia, requireGas } from "./env";
 import { BrowserProvider, Contract, getAddress, hexlify, type Eip1193Provider, type Signer } from "ethers";
 import {
   DEAD,
@@ -86,10 +86,8 @@ export class SepoliaBackend implements Backend {
     this.eth = eth;
     const provider = new BrowserProvider(eth);
     await provider.send("eth_requestAccounts", []);
-    if ((await provider.getNetwork()).chainId !== CHAIN_ID) {
-      progress("Switching to Sepolia…");
-      await provider.send("wallet_switchEthereumChain", [{ chainId: "0xaa36a7" }]);
-    }
+    progress("Checking the network…");
+    await ensureSepolia(eth, CHAIN_ID);
     this.signer = await new BrowserProvider(eth).getSigner();
     this.user = getAddress(await this.signer.getAddress());
     this.pit = new Contract(this.address, PIT_ABI, this.signer);
@@ -144,6 +142,7 @@ export class SepoliaBackend implements Backend {
   }
 
   async start(hq: Cell, s0: number, s1: number, difficulty: Difficulty, progress: Progress): Promise<Snapshot> {
+    await requireGas(this.user);
     progress("Encrypting your throne and strengths…");
     const enc = await this.fhe
       .createEncryptedInput(this.address, this.user)
@@ -222,6 +221,7 @@ export class SepoliaBackend implements Backend {
   }
 
   async claim(progress: Progress): Promise<Wallet> {
+    await requireGas(this.user);
     progress("Claiming 100 embers from the faucet…");
     await (await this.embers.claim()).wait();
     return this.wallet(progress);
