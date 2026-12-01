@@ -1,5 +1,6 @@
 # Publishes the game to GitHub Pages on every push to the default branch (or run it from the Actions tab).
-# One-time setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+# One-time setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions", and Custom domain:
+# www.trythepit.xyz (DNS: see SUBMISSION.md).
 # The site plays the live Sepolia contracts by default; to point it at your own deployment, set the Actions variables
 # PIT_ADDRESS and DUEL_ADDRESS (Settings -> Secrets and variables -> Actions -> Variables).
 name: Deploy frontend to Pages
@@ -37,7 +38,8 @@ jobs:
       - run: npm ci
       - run: npm run build
         env:
-          VITE_BASE: /${{ github.event.repository.name }}/
+          # Served from the custom domain's root (frontend/public/CNAME: www.trythepit.xyz).
+          VITE_BASE: /
           VITE_PIT_ADDRESS: ${{ vars.PIT_ADDRESS }}
           VITE_DUEL_ADDRESS: ${{ vars.DUEL_ADDRESS }}
       - uses: actions/configure-pages@v5

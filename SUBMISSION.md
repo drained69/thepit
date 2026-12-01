@@ -28,7 +28,7 @@ The community vote means your X thread matters: it is where voters will find you
 | Frontend                    | Done: solo, duel, lobby, spectator; played end to end in Chromium       |
 | Documentation               | Done: `README.md` (judging criteria mapped in "For judges")             |
 | Deployed on Sepolia         | **To do (you):** step 1 below                                           |
-| Demo on a website           | **To do (you):** step 4 below                                           |
+| Demo on a website           | **To do (you):** DNS + Pages for www.trythepit.xyz, step 4 below        |
 | 3-minute video, real person | **To do (you):** script below                                           |
 | X thread                    | **To do (you):** draft below                                            |
 | Form submitted              | **To do (you):** last step                                              |
@@ -69,12 +69,29 @@ npx hardhat test test/ThePitSepolia.ts --network sepolia
 npx hardhat test test/ThePitDuelSepolia.ts --network sepolia
 ```
 
-### 4. Put the game on a website (GitHub Pages)
+### 4. Put the game on www.trythepit.xyz (GitHub Pages)
 
-1. In the repository: Settings → Pages → Build and deployment → Source: **GitHub Actions**.
-2. Actions → **Deploy frontend to Pages** → Run workflow. After that, every push to the default branch republishes it.
-   The site appears at `https://drained69.github.io/zama/` and plays the live Sepolia contracts. (Only if you redeploy
-   the contracts: set the Actions variables `PIT_ADDRESS` and `DUEL_ADDRESS` to the new addresses.)
+1. **DNS**, at the registrar where you bought trythepit.xyz:
+
+   | Type  | Host / Name | Value                 |
+   | ----- | ----------- | --------------------- |
+   | CNAME | `www`       | `drained69.github.io` |
+   | A     | `@`         | `185.199.108.153`     |
+   | A     | `@`         | `185.199.109.153`     |
+   | A     | `@`         | `185.199.110.153`     |
+   | A     | `@`         | `185.199.111.153`     |
+
+   The `www` record serves the site; the four `A` records make `trythepit.xyz` (no www) redirect to it. Remove any
+   parking or "URL forwarding" records the registrar added for `@` or `www`.
+
+2. In the repository: Settings → Pages → Build and deployment → Source: **GitHub Actions**.
+3. Same page → **Custom domain**: `www.trythepit.xyz` → Save. Wait for the DNS check to pass (minutes to an hour), then
+   tick **Enforce HTTPS**.
+4. Actions → **Deploy frontend to Pages** → Run workflow. After that, every push to the default branch republishes it.
+   The site plays the live Sepolia contracts. (Only if you redeploy the contracts: set the Actions variables
+   `PIT_ADDRESS` and `DUEL_ADDRESS` to the new addresses.)
+5. Optional: verify the domain for your GitHub account (profile Settings → Pages → Add a domain) so nobody else can
+   claim it on GitHub.
 
 The repository must be public for a free Pages site, and judges need to read the code anyway.
 
@@ -138,7 +155,7 @@ for the duel.
 ## X thread (draft)
 
 > **1/** ThePit: a fog-of-war strategy game where nobody can see the map. Not your opponent, not a server, not even the
-> developer. Built on @zama_fhe FHEVM for Season 5: Confidential Gaming. ▶️ <site link>
+> developer. Built on @zama_fhe FHEVM for Season 5: Confidential Gaming. ▶️ https://www.trythepit.xyz
 >
 > **2/** On a normal chain, fog of war is fake: the map sits in public storage. Off-chain you have to trust the server.
 > In ThePit every army position and strength is an FHE ciphertext, and battles resolve without decryption.

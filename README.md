@@ -4,6 +4,8 @@
 
 Built on the Zama Protocol (FHEVM) for the Zama Developer Program, Season 5: Confidential Gaming.
 
+**Play it: [www.trythepit.xyz](https://www.trythepit.xyz/)**
+
 **Live on Sepolia:**
 
 | Contract                      | Address                                                                                                                         |
@@ -32,7 +34,7 @@ There are two ways to play:
 
 ## For judges
 
-**Try it in this order:**
+**Try it in this order** at [www.trythepit.xyz](https://www.trythepit.xyz/):
 
 Every game in the UI is the real, encrypted one on Sepolia: you need a wallet with a little Sepolia ETH. The rules
 dialog opens on your first visit.
@@ -169,9 +171,9 @@ cd frontend && VITE_PIT_ADDRESS=0x… VITE_DUEL_ADDRESS=0x… npm run dev
 | Seal a turn                                              | Two transactions: `commitOrders`, then `resolve`. After that the board shows only what the ACL lets your wallet decrypt |
 | Finish the game                                          | `finish` checks the KMS-signed outcome on-chain. The House's secrets become public and the board reveals them           |
 
-You can also pass the contract address in the URL: `http://localhost:5173/?pit=0x…`. To host the game on GitHub Pages,
-run the **Deploy frontend to Pages** workflow (setup steps are in [SUBMISSION.md](SUBMISSION.md)). CI runs the contract
-tests and the frontend build on every push.
+You can also pass the contract address in the URL: `http://localhost:5173/?pit=0x…`. To host the game on GitHub Pages
+(it is served at www.trythepit.xyz), run the **Deploy frontend to Pages** workflow (setup steps are in
+[SUBMISSION.md](SUBMISSION.md)). CI runs the contract tests and the frontend build on every push.
 
 ### 2. Keep a sparring partner online for duels
 
