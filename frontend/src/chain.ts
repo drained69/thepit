@@ -75,8 +75,8 @@ export class SepoliaBackend implements Backend {
     readonly watching?: string,
   ) {
     this.label = watching
-      ? `Spectating ${watching.slice(0, 6)}…${watching.slice(-4)} (${LOCAL ? "local node" : "Sepolia"})`
-      : `${LOCAL ? "Local FHEVM node" : "Sepolia"} (encrypted with Zama FHEVM)`;
+      ? `Watching ${watching.slice(0, 6)}…${watching.slice(-4)} · ${LOCAL ? "local node" : "Sepolia"}`
+      : `Solo · ${LOCAL ? "local node" : "Sepolia"} · encrypted`;
   }
 
   /** Connect the wallet, switch to Sepolia and load the Zama relayer SDK (WASM). */

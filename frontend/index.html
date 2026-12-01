@@ -134,9 +134,9 @@
               <div class="legend" aria-hidden="true">
                 <span><i class="lg mine"></i>Your army</span>
                 <span><i class="lg foe"></i>Enemy (strength hidden)</span>
-                <span><i class="lg intel"></i>Scouted</span>
+                <span id="lgIntel"><i class="lg intel"></i>Scouted</span>
                 <span><i class="lg ghost"></i>Last seen</span>
-                <span><i class="lg zone"></i>Throne zones</span>
+                <span><i class="lg zone"></i><span id="lgZone">Throne zones</span></span>
               </div>
               <p id="hint" class="hint"></p>
             </section>
@@ -227,7 +227,7 @@
               <section id="wallet" class="panel hidden">
                 <p class="eyebrow">Embers · ERC-7984 · confidential</p>
                 <div class="total"><span>Balance</span><b id="balance">–</b></div>
-                <div class="total sub"><span>Stake this descent</span><b id="stakeShown">none</b></div>
+                <div class="total sub"><span id="stakeLabel">Stake this descent</span><b id="stakeShown">none</b></div>
                 <button id="claim" class="btn ghost wide hidden">Claim 100 embers (faucet)</button>
                 <details id="share" class="watch hidden">
                   <summary>Let a friend watch</summary>

@@ -63,7 +63,7 @@ export type DuelState = {
 };
 
 export class DuelBackend implements Backend {
-  readonly label = `Duel on ${LOCAL ? "a local FHEVM node" : "Sepolia"} (encrypted with Zama FHEVM)`;
+  readonly label = `Duel · ${LOCAL ? "local node" : "Sepolia"} · encrypted`;
   readonly kind = "duel" as const;
   /** Latest block time seen (seconds); turn deadlines are compared against this. */
   private now = 0;

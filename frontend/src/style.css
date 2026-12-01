@@ -1584,6 +1584,10 @@ input[type="range"]:active::-webkit-slider-thumb {
   font-size: 11px;
   color: var(--green-text);
 }
+.hall[data-state="loading"]:empty::before,
+.hall[data-state="duel"]:empty::before {
+  content: none;
+}
 .hall:empty::before {
   content: "No victories yet. Be the first.";
   color: var(--faint);

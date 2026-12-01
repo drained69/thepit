@@ -78,8 +78,14 @@ const foeName = (i: number) => (isDuel() ? "Rival" : WARLORD[i >> 1]);
 
 const cellName = (p: Cell) => `${"ABCDEF"[p.c]}${p.r + 1}`;
 const alive = (p: Cell) => p.r < SIZE;
-/** The warlords' throne zones: the top three rows, West = left half, East = right half. */
-const inZone = (r: number, _c: number) => r <= 2;
+/**
+ * Dashed cells: where the enemy throne can be. Solo: the warlords' zones (top three rows, West left, East right).
+ * Duel: the rival's half, which depends on your side (the joiner's rival holds the bottom half).
+ */
+function inZone(r: number): boolean {
+  const side = isDuel() ? (state.backend as DuelBackend).duel?.side : INVITE ? 1 : undefined;
+  return side === 1 ? r >= 3 : r <= 2;
+}
 const near = (a: Cell, b: Cell) => Math.abs(a.r - b.r) <= 1 && Math.abs(a.c - b.c) <= 1;
 
 function log(text: string, kind: "" | "good" | "bad" | "gold" = "") {
@@ -126,7 +132,7 @@ function renderBoard() {
       cell.append(stack);
       const here = (p: Cell) => p.r === r && p.c === c;
 
-      if (inZone(r, c)) cell.classList.add("zone");
+      if (inZone(r)) cell.classList.add("zone");
 
       if (state.phase === "setup") {
         if (INVITE ? r <= 2 : r >= 3) {
@@ -264,13 +270,17 @@ function renderHall() {
   const h = state.hall;
   const list = $("hall");
   list.innerHTML = "";
-  $("hallScope").textContent = "on-chain";
+  $("hallScope").textContent = isDuel() ? "on-chain · duels" : "on-chain";
+  list.dataset.state = !h ? "loading" : isDuel() ? "duel" : "solo";
   if (!h) {
-    const li = document.createElement("li");
-    li.className = "muted";
-    li.textContent = "Loads when you connect a wallet.";
-    list.append(li);
-    $("myStats").textContent = "Fastest victories, hardest first.";
+    $("myStats").textContent = "Loads when you connect a wallet. Fastest victories, hardest first.";
+    return;
+  }
+  if (isDuel()) {
+    const m = h.mine;
+    $("myStats").textContent = m.finished
+      ? `Your duels: ${m.victories} won · ${m.defeats} lost · ${m.survived} drawn`
+      : "No finished duels yet. Every result is proven on-chain.";
     return;
   }
   h.records.forEach((r) => {
@@ -310,7 +320,7 @@ function renderDuel() {
       ? `Duel #${d.id}: waiting for a rival. Seal your first orders now; they go in once someone joins.`
       : `Duel #${d.id} vs ${d.rival ? `${d.rival.slice(0, 6)}…${d.rival.slice(-4)}` : "?"} · you hold the ${d.side === 0 ? "bottom" : "top"} half`;
   box.append(line);
-  if (d.side === 0) {
+  if (d.side === 0 && d.status === 0) {
     const copy = document.createElement("button");
     copy.className = "btn";
     copy.textContent = "Copy invite link";
@@ -341,6 +351,9 @@ function renderWallet() {
   $("wallet").classList.toggle("hidden", !show);
   $("balance").textContent = w ? `${w.balance}` : "–";
   $("stakeShown").textContent = s?.stake != null ? `${s.stake}` : "none";
+  $("stakeLabel").textContent = isDuel() ? "Wager this duel" : "Stake this descent";
+  $("lgIntel").hidden = isDuel();
+  $("lgZone").textContent = isDuel() || INVITE ? "Rival's half" : "Throne zones";
   $("claim").classList.toggle("hidden", !isChain() || !w || w.claimed);
   $("share").classList.toggle("hidden", !isSolo());
 }

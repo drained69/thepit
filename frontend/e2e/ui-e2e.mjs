@@ -33,10 +33,10 @@ const rpc = async (method, params = []) => {
 };
 
 /** A browser page with an injected wallet for the node's account #index. */
-async function player(browser, index, label) {
+async function player(browser, index, label, contextOptions = { viewport: { width: 1280, height: 900 } }) {
   const accounts = await rpc("eth_accounts");
   const account = accounts[index];
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const context = await browser.newContext(contextOptions);
   await context.addInitScript(
     ({ rpcUrl, account }) => {
       let id = 0;
@@ -74,7 +74,21 @@ async function idle(page, timeout = 180_000) {
   await page.locator("#busy").waitFor({ state: "hidden", timeout });
 }
 async function closeHelp(page) {
-  if (await page.locator("#help").evaluate((d) => d.open)) await page.getByRole("button", { name: "Descend" }).click();
+  // First visit: the rules open when the board scrolls into view. Bring it into view and dismiss them.
+  await page.locator("#board").scrollIntoViewIfNeeded();
+  try {
+    await page.waitForFunction(() => document.querySelector("#help")?.open, null, { timeout: 3000 });
+  } catch {
+    /* already seen in this browser */
+  }
+  if (await page.locator("#help").evaluate((d) => d.open)) await page.locator("#help form button").click();
+}
+/** Optional audit screenshots of the game card (SHOT_DIR set), plus a page-overflow check every time. */
+async function shot(page, name) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  if (overflow > 0) throw new Error(`${name}: page scrolls sideways by ${overflow}px`);
+  if (!process.env.SHOT_DIR) return;
+  await page.locator(".game").screenshot({ path: `${process.env.SHOT_DIR}/${name}.png` });
 }
 function failOnErrors(p) {
   const bad = [...p.errors, ...[]].filter((e) => !/favicon/i.test(e));
@@ -105,6 +119,7 @@ async function play(browser) {
   await p.locator("#orders").waitFor({ timeout: 240_000 });
   await idle(p);
   ok(`game started: ${await p.locator("#mode").textContent()} · ${await p.locator("#turn").textContent()}`);
+  await shot(p, "01-solo-started");
   ok(
     `stake shown ${await p.locator("#stakeShown").textContent()}, balance ${await p.locator("#balance").textContent()} embers`,
   );
@@ -143,6 +158,7 @@ async function play(browser) {
           });
         await idle(p);
         scouted = true;
+        await shot(p, "02-solo-scouted");
         ok(
           `turn ${await turnOf(p)}: scouted → "${await report.first().textContent()}" · balance ${await p.locator("#balance").textContent()}`,
         );
@@ -150,6 +166,7 @@ async function play(browser) {
     }
   }
   ok(`played to turn ${await turnOf(p)}; over panel: "${await p.locator("#overTitle").textContent()}"`);
+  await shot(p, "03-solo-over");
   await p.locator("#finish").click();
   await p.locator("#again").waitFor({ timeout: 240_000 });
   await idle(p);
@@ -157,7 +174,7 @@ async function play(browser) {
   ok(
     `board revealed: ${await p.locator(".unit.foe.revealed").count()} House armies and ${await p.locator(".throne.foe").count()} thrones shown`,
   );
-  if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/ui-solo.png` });
+  await shot(p, "04-solo-revealed");
   failOnErrors(solo);
 
   // ---------------------------------------------------------------------------------------------
@@ -172,6 +189,7 @@ async function play(browser) {
   await idle(A.page);
   const duelLine = await A.page.locator(".duel-line").textContent();
   ok(`alice opened a duel: "${duelLine}"`);
+  await shot(A.page, "05-duel-open");
 
   await B.page.goto(`${URL_BASE}?pit=${PIT}&arena=${DUEL}`);
   await closeHelp(B.page);
@@ -180,6 +198,7 @@ async function play(browser) {
   await B.page.locator("#lobbyList a").first().waitFor({ timeout: 240_000 });
   const lobbyText = await B.page.locator("#lobbyList li").first().textContent();
   ok(`bob's lobby lists: "${lobbyText}"`);
+  await shot(B.page, "06-duel-lobby");
   await B.page.locator("#lobbyList a").first().click();
   await B.page.waitForURL(/duel=/);
   await closeHelp(B.page);
@@ -190,6 +209,7 @@ async function play(browser) {
   await B.page.locator("#orders").waitFor({ timeout: 240_000 });
   await idle(B.page);
   ok(`bob joined: "${await B.page.locator(".duel-line").textContent()}"`);
+  await shot(B.page, "07-duel-joined");
 
   for (let t = 0; t < 3; t++) {
     const before = await turnOf(B.page);
@@ -220,6 +240,7 @@ async function play(browser) {
   await rpc("evm_mine");
   await A.page.getByRole("button", { name: /claim the win/ }).waitFor({ timeout: 240_000 });
   ok("bob missed the deadline: alice's screen offers to claim the win");
+  await shot(A.page, "08-duel-claim");
   await A.page.getByRole("button", { name: /claim the win/ }).click();
   await A.page.locator("#again").waitFor({ timeout: 240_000 });
   await idle(A.page);
@@ -230,9 +251,37 @@ async function play(browser) {
   await B.page.keyboard.press("Enter");
   await B.page.locator("#again").waitFor({ timeout: 240_000 });
   ok(`bob's next move shows the ended duel: "${await B.page.locator("#overTitle").textContent()}"`);
+  await shot(A.page, "09-duel-won");
+  await shot(B.page, "10-duel-lost");
   if ((await B.page.locator("#overTitle").textContent()) !== "Defeat") throw new Error("bob should see Defeat");
   failOnErrors(A);
   failOnErrors(B);
+
+  // ---------------------------------------------------------------------------------------------
+  console.log("\nPhone width (390 px): the page and a game in progress (wallet #5)");
+  const phone = await player(browser, 5, "phone", {
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const m = phone.page;
+  await m.goto(`${URL_BASE}?pit=${PIT}&arena=${DUEL}`);
+  if (process.env.SHOT_DIR) await m.screenshot({ path: `${process.env.SHOT_DIR}/11-phone-top.png` });
+  await closeHelp(m);
+  await shot(m, "12-phone-setup");
+  await m.getByLabel("B5").click();
+  await m.getByRole("button", { name: "Play on Sepolia" }).click();
+  await m.locator("#orders").waitFor({ timeout: 240_000 });
+  await idle(m);
+  await m.locator("#armyOrders button[title='north']").first().tap();
+  await m.locator("#seal").tap();
+  await m.waitForFunction(() => /turn 1/.test(document.querySelector("#turn")?.textContent ?? ""), null, {
+    timeout: 240_000,
+  });
+  await idle(m);
+  await shot(m, "13-phone-playing");
+  ok(`on a phone: tapped a move and sealed it → ${await m.locator("#turn").textContent()}, no sideways scrolling`);
+  failOnErrors(phone);
 
   console.log("\nUI end-to-end OK\n");
 }
