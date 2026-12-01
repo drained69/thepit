@@ -28,16 +28,17 @@ const SEPOLIA = {
   duel: "0x39c2E98423fd961B13950967c425927bA0ea120f",
   embers: "0x2dE0149476A9fA51DdE98751189833f813d3600A",
 };
+// `||`, not `??`: an unset CI variable arrives as an empty string.
 const PIT_ADDRESS: string | undefined =
-  new URLSearchParams(location.search).get("pit") ??
-  (import.meta.env.VITE_PIT_ADDRESS as string | undefined) ??
+  new URLSearchParams(location.search).get("pit") ||
+  (import.meta.env.VITE_PIT_ADDRESS as string | undefined) ||
   (LOCAL ? undefined : SEPOLIA.pit);
 
 const params = new URLSearchParams(location.search);
 /** The duel arena contract (ThePitDuel). */
 const ARENA_ADDRESS: string | undefined =
-  params.get("arena") ??
-  (import.meta.env.VITE_DUEL_ADDRESS as string | undefined) ??
+  params.get("arena") ||
+  (import.meta.env.VITE_DUEL_ADDRESS as string | undefined) ||
   (LOCAL ? undefined : SEPOLIA.duel);
 /** Set when the page was opened from a duel invite link (?duel=ID). */
 const INVITE: number | undefined = Number(params.get("duel")) || undefined;

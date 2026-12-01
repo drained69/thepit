@@ -1,10 +1,14 @@
-# Publishes the frontend to GitHub Pages.
-# One-time setup: Settings -> Pages -> Source: "GitHub Actions", and
-# Settings -> Secrets and variables -> Actions -> Variables: PIT_ADDRESS = your Sepolia ThePit address, DUEL_ADDRESS = your ThePitDuel address.
-# Then run this workflow from the Actions tab.
+# Publishes the game to GitHub Pages on every push to the default branch (or run it from the Actions tab).
+# One-time setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+# The site plays the live Sepolia contracts by default; to point it at your own deployment, set the Actions variables
+# PIT_ADDRESS and DUEL_ADDRESS (Settings -> Secrets and variables -> Actions -> Variables).
 name: Deploy frontend to Pages
 
 on:
+  push:
+    paths:
+      - "frontend/**"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -18,6 +22,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     defaults:
       run:

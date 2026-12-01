@@ -71,12 +71,20 @@ npx hardhat test test/ThePitDuelSepolia.ts --network sepolia
 
 ### 4. Put the game on a website (GitHub Pages)
 
-1. In the repository: Settings → Pages → Source: **GitHub Actions**.
-2. Settings → Secrets and variables → Actions → **Variables**: add `PIT_ADDRESS` (ThePit) and `DUEL_ADDRESS`
-   (ThePitDuel).
-3. Actions → **Deploy frontend to Pages** → Run workflow. The site appears at `https://<your-user>.github.io/zama/`.
+1. In the repository: Settings → Pages → Build and deployment → Source: **GitHub Actions**.
+2. Actions → **Deploy frontend to Pages** → Run workflow. After that, every push to the default branch republishes it.
+   The site appears at `https://drained69.github.io/zama/` and plays the live Sepolia contracts. (Only if you redeploy
+   the contracts: set the Actions variables `PIT_ADDRESS` and `DUEL_ADDRESS` to the new addresses.)
 
 The repository must be public for a free Pages site, and judges need to read the code anyway.
+
+### 4b. Keep the sparring bot online (so a judge alone can duel)
+
+1. Make a fresh throwaway wallet and send it about 0.05 Sepolia ETH. Never use a wallet that holds real funds.
+2. Settings → Secrets and variables → Actions → **Secrets** → New repository secret: `BOT_PRIVATE_KEY` = that wallet's
+   private key.
+3. Actions → **Sparring bot** → Run workflow. It runs in five-hour shifts on a schedule from then on; open the game,
+   then **Join an open duel** → **Find open duels**, and the bot's duel should be listed.
 
 ### 5. Play it once yourself
 
