@@ -1677,8 +1677,11 @@ input[type="range"]:active::-webkit-slider-thumb {
 }
 
 .help {
-  max-width: 560px;
+  max-width: 760px;
   width: calc(100% - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--panel);
   color: var(--ink);
   border: 1px solid var(--rule);
@@ -1699,34 +1702,90 @@ input[type="range"]:active::-webkit-slider-thumb {
   background: rgba(11, 11, 11, 0.55);
   backdrop-filter: blur(4px);
 }
+.help-x {
+  float: right;
+  margin: -8px -8px 0 0;
+}
+.help-x button {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.help-x button:hover,
+.help-x button:focus-visible {
+  background: var(--ink);
+  color: var(--panel);
+}
 .help h2 {
   font-size: clamp(24px, 4vw, 32px);
-  margin: 12px 0 18px;
+  margin: 12px 0 6px;
 }
-.help ol {
-  counter-reset: rule;
+.help-lead {
+  margin: 0 0 20px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.rules {
   list-style: none;
   padding: 0;
-  margin: 0 0 6px;
+  margin: 0 0 18px;
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  font-size: 14px;
+}
+.rules li {
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  padding: 14px 16px;
+  background: var(--bg);
+}
+.rule-n {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+.rules h3 {
+  margin: 6px 0 4px;
+  font-size: 15px;
+}
+.rules p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
   color: var(--muted);
 }
-.help li {
-  counter-increment: rule;
-  display: grid;
-  grid-template-columns: 30px 1fr;
-}
-.help li::before {
-  content: counter(rule, decimal-leading-zero);
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--faint);
-  padding-top: 2px;
-}
-.help b {
+.rules b {
   color: var(--ink);
+}
+.help-note {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: #d9d9d9;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.help-lock {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  background: var(--green);
+}
+@media (max-width: 600px) {
+  .rules {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

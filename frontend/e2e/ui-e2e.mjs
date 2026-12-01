@@ -81,7 +81,7 @@ async function closeHelp(page) {
   } catch {
     /* already seen in this browser */
   }
-  if (await page.locator("#help").evaluate((d) => d.open)) await page.locator("#help form button").click();
+  if (await page.locator("#help").evaluate((d) => d.open)) await page.locator("#help .btn").click();
 }
 /** Optional audit screenshots of the game card (SHOT_DIR set), plus a page-overflow check every time. */
 async function shot(page, name) {

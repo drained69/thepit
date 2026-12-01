@@ -523,34 +523,56 @@
     </footer>
 
     <dialog id="help" class="help" aria-labelledby="helpTitle">
+      <form method="dialog" class="help-x"><button aria-label="Close the rules">×</button></form>
       <p class="eyebrow">Rules</p>
       <h2 id="helpTitle">How to play ThePit</h2>
-      <ol>
+      <p class="help-lead">Two minutes to learn. Everything below happens encrypted on Sepolia.</p>
+      <ol class="rules">
         <li>
-          <b>Hide your throne</b> in the bottom half and split 12 strength between armies A and B. A 0-strength army is
-          a <b>decoy</b>.
+          <span class="rule-n">01</span>
+          <h3>Hide your throne</h3>
+          <p>
+            Pick a cell in the bottom half and split 12 strength between armies A and B. An army with 0 is a
+            <b>decoy</b>: on chain it looks exactly like a real one.
+          </p>
         </li>
         <li>
-          Each turn, give each army one move (or hold) and <b>seal your orders</b>. The two warlords move at the same
-          time.
-        </li>
-        <li>Armies on the same cell <b>fight</b>: the stronger survives with the difference, ties kill both.</li>
-        <li>You only see enemies <b>next to your armies</b>. Faded marks show where you last saw one.</li>
-        <li>
-          <b>Win</b> by standing a real army on both warlord thrones (each hides somewhere in its dashed 3×3 zone, and
-          each warlord keeps one army home as a guard). <b>Lose</b> if a real enemy reaches your throne or both your
-          armies fall.
+          <span class="rule-n">02</span>
+          <h3>Seal your orders</h3>
+          <p>Each turn, give each army one move or hold, then seal. Everyone moves at the same time.</p>
         </li>
         <li>
-          Optional: <b>stake</b> embers (Victory pays 3×) and <b>scout</b> a visible enemy for 5 embers to learn its
-          true strength.
+          <span class="rule-n">03</span>
+          <h3>Collide in the dark</h3>
+          <p>Armies on one cell fight: the stronger survives with the difference, a tie kills both.</p>
+        </li>
+        <li>
+          <span class="rule-n">04</span>
+          <h3>See only what is near</h3>
+          <p>You only see enemies next to your armies. Faded marks show where you last saw one.</p>
+        </li>
+        <li>
+          <span class="rule-n">05</span>
+          <h3>Take the thrones</h3>
+          <p>
+            <b>Solo:</b> stand a real army on both warlord thrones, each hidden in its dashed 3×3 zone with a guard.
+            <b>Duel:</b> take your rival's throne. You lose if a real enemy reaches yours or both your armies fall.
+          </p>
+        </li>
+        <li>
+          <span class="rule-n">06</span>
+          <h3>Stake and scout</h3>
+          <p>
+            Optional. Stake embers (a solo victory pays 3×, a duel winner takes both stakes) and, in solo, scout a
+            visible enemy for 5 embers to learn its strength.
+          </p>
         </li>
       </ol>
-      <p class="note">
-        On Sepolia, every position, strength, stake and warlord decision is encrypted with Zama FHEVM. Not even the
-        developer can see the map.
+      <p class="help-note">
+        <span class="help-lock" aria-hidden="true"></span>Positions, strengths, orders, stakes and the House's decisions
+        are ciphertexts on Zama FHEVM. Not even the developer can see the map.
       </p>
-      <form method="dialog"><button class="btn wide">Descend</button></form>
+      <form method="dialog"><button class="btn primary wide" autofocus>Descend</button></form>
     </dialog>
 
     <div id="busy" class="busy hidden" role="status" aria-live="polite">

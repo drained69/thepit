@@ -106,7 +106,7 @@ async function main() {
     await page.goto(URL_BASE);
     await page.locator("#board").scrollIntoViewIfNeeded();
     await page.waitForTimeout(800);
-    if (await page.locator("#help").evaluate((d) => d.open)) await page.locator("#help form button").click();
+    if (await page.locator("#help").evaluate((d) => d.open)) await page.locator("#help .btn").click();
     const mode = await page.locator("#mode").textContent();
     const note = await page.locator("#chainNote").textContent();
     if (/local|demo|practice/i.test(`${mode} ${note}`)) throw new Error(`not the real build: ${mode} / ${note}`);
