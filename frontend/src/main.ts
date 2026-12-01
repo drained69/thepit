@@ -3,6 +3,7 @@ import type { SepoliaBackend } from "./chain";
 import type { DuelBackend } from "./duel";
 import { chainAvailable } from "./env";
 import { LOCAL } from "./fhe";
+import { startHero } from "./hero";
 import {
   BUDGET,
   DIFFICULTY,
@@ -21,15 +22,23 @@ import {
   isOver,
 } from "./types";
 
+/** The live Sepolia deployment, used unless a build or the URL names other contracts. */
+const SEPOLIA = {
+  pit: "0xA3a7A1b757ED3c9a591AC192dAF4463cf92E5E31",
+  duel: "0x39c2E98423fd961B13950967c425927bA0ea120f",
+  embers: "0x2dE0149476A9fA51DdE98751189833f813d3600A",
+};
 const PIT_ADDRESS: string | undefined =
   new URLSearchParams(location.search).get("pit") ??
   (import.meta.env.VITE_PIT_ADDRESS as string | undefined) ??
-  undefined;
+  (LOCAL ? undefined : SEPOLIA.pit);
 
 const params = new URLSearchParams(location.search);
 /** The duel arena contract (ThePitDuel). */
 const ARENA_ADDRESS: string | undefined =
-  params.get("arena") ?? (import.meta.env.VITE_DUEL_ADDRESS as string | undefined) ?? undefined;
+  params.get("arena") ??
+  (import.meta.env.VITE_DUEL_ADDRESS as string | undefined) ??
+  (LOCAL ? undefined : SEPOLIA.duel);
 /** Set when the page was opened from a duel invite link (?duel=ID). */
 const INVITE: number | undefined = Number(params.get("duel")) || undefined;
 
@@ -182,6 +191,8 @@ function renderBoard() {
           }
         });
       }
+      // Only cells you can act on are tab stops, so the keyboard reaches the orders without crossing the board.
+      if (!cell.onclick) cell.tabIndex = -1;
       board.append(cell);
     }
   }
@@ -612,11 +623,56 @@ document.querySelectorAll<HTMLButtonElement>("#diffSeg button").forEach((b) => {
   };
 });
 const help = $<HTMLDialogElement>("help");
-$("helpBtn").onclick = () => help.showModal();
+/** Whether the visitor has seen the rules, so the first-visit dialog never repeats what they already opened. */
+let helpSeen = false;
+const remember = () => {
+  helpSeen = true;
+  try {
+    localStorage.setItem("thepit.seenHelp", "1");
+  } catch {
+    /* storage unavailable: remembered for this page only */
+  }
+};
+document.querySelectorAll<HTMLElement>("[data-help]").forEach(
+  (b) =>
+    (b.onclick = () => {
+      remember();
+      help.showModal();
+    }),
+);
+// Page chrome: the fog in the hero, the nav that solidifies on scroll, and the live-contracts table.
+startHero($<HTMLCanvasElement>("heroFog"));
+const nav = $("nav");
+const onScroll = () => nav.classList.toggle("scrolled", scrollY > 40);
+addEventListener("scroll", onScroll, { passive: true });
+onScroll();
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+const where = (a: string) =>
+  LOCAL
+    ? `<code>${short(a)}</code> · local node`
+    : `<a href="https://sepolia.etherscan.io/address/${a}">${short(a)}</a> · Sepolia`;
+for (const [row, addr] of [
+  ["row-pit", PIT_ADDRESS],
+  ["row-duel", ARENA_ADDRESS],
+] as const) {
+  if (!addr || !/^0x[0-9a-fA-F]{40}$/.test(addr)) continue;
+  $(row).querySelector("td.addr")!.innerHTML = where(addr);
+  $(row).querySelector(".pill")!.outerHTML = '<span class="pill ok">live</span>';
+}
+if (!LOCAL && PIT_ADDRESS === SEPOLIA.pit) $("embersAddr").innerHTML = where(SEPOLIA.embers);
+// Open the rules on a first visit only once the player scrolls to the board, not over the landing page.
 try {
   if (!localStorage.getItem("thepit.seenHelp")) {
-    help.showModal();
-    localStorage.setItem("thepit.seenHelp", "1");
+    const seen = new IntersectionObserver(
+      ([e]) => {
+        if (!e.isIntersecting) return;
+        seen.disconnect();
+        if (!helpSeen && !help.open && !state.backend) help.showModal();
+        remember();
+      },
+      { threshold: 0.3 },
+    );
+    seen.observe($("board"));
   }
 } catch {
   /* storage unavailable: skip the first-visit dialog */
@@ -631,6 +687,7 @@ const duelBtn = $<HTMLButtonElement>("playDuel");
 duelBtn.textContent = INVITE ? `Join duel #${INVITE}` : "Duel a rival (Sepolia)";
 duelBtn.disabled = duelWhy !== null;
 if (INVITE) {
+  requestAnimationFrame(() => $("play").scrollIntoView());
   duelBtn.classList.add("primary");
   log(`You were invited to duel #${INVITE}. Hide your throne in the top half, then press Join.`, "gold");
 }
