@@ -60,6 +60,8 @@ export function friendlyError(e: unknown): string {
   )
     return "You cancelled that in your wallet. Nothing was sent.";
   if (err.code === "INSUFFICIENT_FUNDS" || /insufficient funds/i.test(text)) return NEED_GAS;
+  if (NOT_YET_GRANTED.test(text))
+    return "Zama's relayer has not caught up with Sepolia yet. Wait a few seconds, then press Play on Sepolia to resume.";
   if (/relayer|fetch failed|Failed to fetch|NetworkError/i.test(text))
     return "Could not reach Zama's relayer or the Sepolia network. Check your connection and try again.";
   if (err.code === 4902 || /Unrecognized chain|unknown chain/i.test(text))
@@ -94,3 +96,24 @@ export async function confirmed(
 }
 
 export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The relayer's answer when it has not yet seen the ACL grant for a handle the chain just produced. */
+const NOT_YET_GRANTED = /not authorized to (user )?decrypt|not allowed (for|to) (public )?decrypt/i;
+
+/**
+ * Decrypts once Zama's relayer has caught up. A turn's transaction grants your new handles in the block it is
+ * mined in, but the relayer checks the ACL against its own view of Sepolia, which can be a few blocks behind.
+ * Asking straight away is then refused as "not authorized"; asking again a moment later succeeds.
+ */
+export async function whenGranted<T>(decrypt: () => Promise<T>, progress: (msg: string) => void): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await decrypt();
+    } catch (e) {
+      const text = String((e as Error)?.message ?? e);
+      if (attempt >= 12 || !NOT_YET_GRANTED.test(text)) throw e;
+      progress("Waiting for Zama's relayer to catch up with Sepolia…");
+      await pause(2500);
+    }
+  }
+}

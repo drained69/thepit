@@ -1,6 +1,6 @@
 // Duel mode on Sepolia: two players, one pit, sealed simultaneous orders. Each wallet decrypts only its
 // own side and what its own armies can see; nothing else about the rival is ever readable until the end.
-import { confirmed, ensureSepolia, pause, requireGas } from "./env";
+import { confirmed, ensureSepolia, pause, requireGas, whenGranted } from "./env";
 import { BrowserProvider, Contract, getAddress, hexlify, type Signer } from "ethers";
 import {
   DEAD,
@@ -346,7 +346,9 @@ export class DuelBackend implements Backend {
     // Before a rival joins, their "lost" flag does not exist yet (an unset handle): the relayer refuses
     // to decrypt it, so only decrypt the flags that exist and read the missing one as "not lost".
     const set = (sh as string[]).filter((h) => h !== ZERO);
-    const status = set.length ? await this.fhe.publicDecrypt(set) : { clearValues: {} as Clear };
+    const status = set.length
+      ? await whenGranted(() => this.fhe.publicDecrypt(set), progress)
+      : { clearValues: {} as Clear };
     const lost = (i: number) => sh[i] !== ZERO && Boolean(status.clearValues[sh[i] as `0x${string}`]);
     const rivalLost = lost(1 - d.side);
     return {
@@ -380,6 +382,9 @@ export class DuelBackend implements Backend {
     }
     const a = this.auth;
     const unique = [...new Map(pairs.map((p) => [p.handle, p])).values()];
-    return this.fhe.userDecrypt(unique, a.privateKey, a.publicKey, a.signature, contracts, this.user, a.start, a.days);
+    return whenGranted(
+      () => this.fhe.userDecrypt(unique, a.privateKey, a.publicKey, a.signature, contracts, this.user, a.start, a.days),
+      progress,
+    );
   }
 }

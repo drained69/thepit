@@ -1,7 +1,7 @@
 // Sepolia mode: the real game. Every position, strength and warlord decision lives on-chain as an
 // FHE ciphertext. This tab only ever decrypts what the contract's ACL grants to your wallet (or, in
 // spectator mode, what a player delegated to you through Zama's ACL).
-import { confirmed, ensureSepolia, pause, requireGas } from "./env";
+import { confirmed, ensureSepolia, pause, requireGas, whenGranted } from "./env";
 import { BrowserProvider, Contract, getAddress, hexlify, type Eip1193Provider, type Signer } from "ethers";
 import {
   DEAD,
@@ -309,7 +309,7 @@ export class SepoliaBackend implements Backend {
     );
     const n = (h: string, unset = 0) => (h === ZERO ? unset : Number(mine[h as `0x${string}`]));
     progress("Reading the public status flags…");
-    const status = await this.fhe.publicDecrypt([...sh]);
+    const status = await whenGranted(() => this.fhe.publicDecrypt([...sh]), progress);
     const b = (h: string) => Boolean(status.clearValues[h as `0x${string}`]);
     return {
       turn: Number(info.turn),
@@ -369,18 +369,26 @@ export class SepoliaBackend implements Backend {
     const a = this.auth;
     const unique = [...new Map(pairs.map((p) => [p.handle, p])).values()];
     if (this.watching) {
-      return this.fhe.delegatedUserDecrypt(
-        unique,
-        a.privateKey,
-        a.publicKey,
-        a.signature,
-        contracts,
-        getAddress(this.watching),
-        this.user,
-        a.start,
-        a.days,
+      const owner = getAddress(this.watching);
+      return whenGranted(
+        () =>
+          this.fhe.delegatedUserDecrypt(
+            unique,
+            a.privateKey,
+            a.publicKey,
+            a.signature,
+            contracts,
+            owner,
+            this.user,
+            a.start,
+            a.days,
+          ),
+        progress,
       );
     }
-    return this.fhe.userDecrypt(unique, a.privateKey, a.publicKey, a.signature, contracts, this.user, a.start, a.days);
+    return whenGranted(
+      () => this.fhe.userDecrypt(unique, a.privateKey, a.publicKey, a.signature, contracts, this.user, a.start, a.days),
+      progress,
+    );
   }
 }

@@ -31,7 +31,7 @@ export function chronicle(prev: Snapshot, next: Snapshot, orders: Order[]) {
   if (seen.length) log(`Turn ${next.turn}: shadows at ${seen.map(cellName).join(", ")}.`, "gold");
   [0, 1].forEach((w) => {
     if (next.down[w] && !prev.down[w])
-      log(`Turn ${next.turn}: the ${WARLORD[w]} throne falls! Its armies scatter.`, "good");
+      log(`Turn ${next.turn}: the ${WARLORD[w]} throne falls! Its armies collapse.`, "good");
   });
   if (next.lost && !prev.lost) log(`Turn ${next.turn}: your throne has fallen.`, "bad");
 }
@@ -51,7 +51,9 @@ function enterOver() {
       : outcome === "Defeat"
         ? duel
           ? "Your rival took your throne or broke both armies (or you fell together: the proof will tell)."
-          : "The House took your throne or broke both armies."
+          : s.mine.some(alive)
+            ? "A warlord army reached your throne."
+            : "Both your armies fell."
         : duel
           ? `${MAX_TURNS} turns and both thrones still stand.`
           : `You held out for ${MAX_TURNS} turns.`;
@@ -162,7 +164,8 @@ async function scout(foe: number) {
   const next = await run(() => state.backend!.scout(foe, busy));
   if (!next) return;
   state.snap = next;
-  const intel = next.intel[foe];
+  const fresh = next.intel[foe];
+  const intel = fresh && fresh.turn === next.turn ? fresh : null;
   log(
     intel
       ? `Scouts report: the ${WARLORD[foe >> 1]} army is strength ${intel.s}${intel.s === 0 ? " (a decoy!)" : ""}.`
@@ -205,7 +208,9 @@ export async function finish() {
     if (decoys)
       log(`${decoys} of your rival's surviving armies ${decoys > 1 ? "were decoys" : "was a decoy"}.`, "gold");
   } else {
-    const temper = (a: number) => (a >= 2 ? "hunted you half the time" : "mostly wandered");
+    // The warlord's attacker steps toward your throne on (temper + 1) turns in 4 (ThePit._moveFoe).
+    const temper = (a: number) =>
+      a >= 3 ? "hunted your throne every turn" : `hunted your throne ${a + 1} turn${a ? "s" : ""} in 4`;
     rv.foeHq.forEach((h, w) =>
       log(`The ${WARLORD[w]} throne was at ${cellName(h)}; that warlord ${temper(rv.aggression[w])}.`, "gold"),
     );

@@ -26,11 +26,24 @@ document.querySelectorAll<HTMLButtonElement>("#diffSeg button").forEach((b) => {
 });
 
 // Solo on Sepolia (or a local FHEVM node).
-const why = chainAvailable(PIT_ADDRESS);
-$<HTMLButtonElement>("playChain").disabled = why !== null;
-$("chainNote").textContent =
-  why ??
+// Buttons are disabled only when no contract is configured. A missing wallet is checked again on every click,
+// because some wallet extensions inject window.ethereum after this script has run.
+$<HTMLButtonElement>("playChain").disabled = !PIT_ADDRESS;
+const chainNote = () =>
+  chainAvailable(PIT_ADDRESS) ??
   `Every game is encrypted on ${LOCAL ? "a local FHEVM node" : "Sepolia"}: you need a wallet with a little ${LOCAL ? "test" : "Sepolia"} ETH. Contract ${short(PIT_ADDRESS!)}.`;
+$("chainNote").textContent = chainNote();
+// Late-injecting wallets: refresh the note once they appear (MetaMask also fires ethereum#initialized).
+window.addEventListener("ethereum#initialized", () => ($("chainNote").textContent = chainNote()), { once: true });
+[500, 1500, 3000].forEach((ms) => setTimeout(() => ($("chainNote").textContent = chainNote()), ms));
+/** Explains, in the chronicle and the setup note, why a wallet action cannot start; true when it is blocked. */
+function blocked(address: string | undefined): boolean {
+  const why = chainAvailable(address);
+  if (!why) return false;
+  $("chainNote").textContent = why;
+  log(why, "bad");
+  return true;
+}
 if (!window.ethereum && onPhone() && !LOCAL) {
   // One tap reopens this exact page (invite links included) inside MetaMask's built-in browser.
   const open = document.createElement("a");
@@ -48,20 +61,16 @@ const loadClient = <T>(load: () => Promise<T>) =>
   });
 
 // Duels: invite links, the open-duel lobby, and the duel button.
-const duelWhy = chainAvailable(ARENA_ADDRESS);
 const duelBtn = $<HTMLButtonElement>("playDuel");
 duelBtn.textContent = INVITE ? `Join duel #${INVITE}` : "Duel a rival (Sepolia)";
-duelBtn.disabled = duelWhy !== null;
+duelBtn.disabled = !ARENA_ADDRESS;
 if (INVITE) {
   requestAnimationFrame(() => $("play").scrollIntoView());
   duelBtn.classList.add("primary");
   log(`You were invited to duel #${INVITE}. Hide your throne in the top half, then press Join.`, "gold");
 }
 $("lobbyBtn").onclick = async () => {
-  if (duelWhy) {
-    log(duelWhy, "bad");
-    return;
-  }
+  if (blocked(ARENA_ADDRESS)) return;
   const list = $("lobbyList");
   const found = await run(async () => {
     busy("Loading wallet support…");
@@ -93,7 +102,7 @@ $("lobbyBtn").onclick = async () => {
   }
 };
 duelBtn.onclick = async () => {
-  if (state.backend) return;
+  if (state.backend || blocked(ARENA_ADDRESS)) return;
   const client = await loadClient(() => import("./duel"));
   if (!client) return;
   const b = new client.DuelBackend(ARENA_ADDRESS!, INVITE);
@@ -126,7 +135,7 @@ for (const [id, fn] of [
 }
 
 $("playChain").onclick = async () => {
-  if (state.backend) return;
+  if (state.backend || blocked(PIT_ADDRESS)) return;
   const client = await loadClient(() => import("./chain"));
   if (!client) return;
   const b = new client.SepoliaBackend(PIT_ADDRESS!);
@@ -137,8 +146,9 @@ $("playChain").onclick = async () => {
 };
 $("watchBtn").onclick = async () => {
   const who = $<HTMLInputElement>("watchInput").value.trim();
-  if (why || !/^0x[0-9a-fA-F]{40}$/.test(who)) {
-    log(why ?? "Enter a valid 0x… address to watch.", "bad");
+  if (blocked(PIT_ADDRESS)) return;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(who)) {
+    log("Enter a valid 0x… address to watch.", "bad");
     return;
   }
   if (state.backend) return;
@@ -190,6 +200,24 @@ $("friendBtn").onclick = async () => {
   });
   if (ok) log(`${short(friend)} can watch your games for 24 h (Zama ACL delegation).`, "good");
 };
+// "Play on Sepolia", "Open a duel" and "Find a duel" further down the page: go to the setup panel (leaving a
+// finished game, or one in progress, which stays saved on-chain) and start what the link names.
+document.querySelectorAll<HTMLAnchorElement>("a[data-go]").forEach((a) => {
+  a.addEventListener("click", (e) => {
+    e.preventDefault();
+    if (!$("busy").classList.contains("hidden")) return; // a transaction or decryption is in flight
+    const saved = state.phase === "playing" && !INVITE;
+    if (state.phase !== "setup") startOver();
+    if (saved) log("Your game is saved on-chain: press Play on Sepolia any time to resume it.", "gold");
+    $("play").scrollIntoView({ behavior: "smooth" });
+    const go = a.dataset.go;
+    if (go === "lobby") {
+      $<HTMLDetailsElement>("lobby").open = true;
+      $("lobbyBtn").click();
+    } else $(go === "duel" ? "playDuel" : "playChain").click();
+  });
+});
+
 $("seal").onclick = seal;
 $("finish").onclick = finish;
 $("again").onclick = startOver;

@@ -130,8 +130,8 @@ Scripted end-to-end runs drive the shipped clients and the sparring bot. CI runs
 
 - **Warlords.** Each warlord has a hidden temper drawn with `FHE.randEuint8` that sets how often it hunts your throne.
   Its moves are computed on encrypted state, so even reading the contract does not predict them.
-- **Difficulty.** Easy, Normal or Hard (public, chosen at start) sets the temper range: the warlords hunt 0–1, 1–2 or
-  2–3 times in 4.
+- **Difficulty.** Easy, Normal or Hard (public, chosen at start) sets the temper range (0–1, 1–2 or 2–3): each warlord's
+  attacker hunts your throne on 1–2, 2–3 or 3–4 turns in 4, and its guard heads home on 0–1, 1–2 or 2–3.
 - **Scouting.** Pay 5 Embers to learn the true strength of an enemy you can currently see. You are charged only if it is
   in sight and you can pay, and nobody else learns what you bought.
 - **Stakes.** Stake up to 50 Embers before your first turn. Victory pays 3×, surviving refunds, defeat loses it.
