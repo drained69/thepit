@@ -4,9 +4,11 @@ import { deployments, ethers, fhevm } from "hardhat";
 import { FhevmType } from "@fhevm/hardhat-plugin";
 import { ThePitDuel } from "../types";
 
-// One real duel turn on Sepolia between the first two accounts of your MNEMONIC (both need Sepolia ETH):
+// One real duel turn on Sepolia between PRIVATE_KEY and PRIVATE_KEY_2 (both need Sepolia ETH):
 //   npx hardhat deploy --network sepolia
 //   npx hardhat test test/ThePitDuelSepolia.ts --network sepolia
+const LIVE_ARENA = "0x39c2E98423fd961B13950967c425927bA0ea120f";
+
 describe("ThePitDuelSepolia", function () {
   let alice: HardhatEthersSigner;
   let bob: HardhatEthersSigner;
@@ -20,7 +22,8 @@ describe("ThePitDuelSepolia", function () {
       console.warn("ThePitDuelSepolia only runs on Sepolia (--network sepolia)");
       this.skip();
     }
-    address = (await deployments.get("ThePitDuel")).address;
+    // Your own deployment if this checkout has one, otherwise the live arena.
+    address = process.env.DUEL_ADDRESS ?? (await deployments.getOrNull("ThePitDuel"))?.address ?? LIVE_ARENA;
     duel = (await ethers.getContractAt("ThePitDuel", address)) as unknown as ThePitDuel;
     [alice, bob] = await ethers.getSigners();
     if (!bob) {
@@ -43,10 +46,12 @@ describe("ThePitDuelSepolia", function () {
 
     progress("Alice opens a duel (throne C6, armies 8/4)…");
     let e = await enc(alice, [5, 2, 8, 4]);
-    await (
+    const created = await (
       await duel.connect(alice).createDuel(e.handles[0], e.handles[1], e.handles[2], e.handles[3], e.inputProof)
     ).wait();
-    const id = await duel.latestDuelOf(alice.address);
+    // The id comes from the receipt: a load-balanced public RPC can still answer reads from a block before it.
+    const id = created!.logs.map((l) => duel.interface.parseLog(l)).find((l) => l?.name === "DuelCreated")!.args
+      .duelId as bigint;
 
     progress(`Bob joins duel #${id} (throne C1, armies 6/6)…`);
     e = await enc(bob, [0, 2, 6, 6]);
@@ -60,7 +65,9 @@ describe("ThePitDuelSepolia", function () {
     e = await enc(bob, [2, 0]);
     const rc = await (await duel.connect(bob).commitOrders(id, e.handles[0], e.handles[1], e.inputProof)).wait();
     progress(`  resolve gas ${rc!.gasUsed}`);
-    expect((await duel.duelInfo(id)).turn).to.eq(1n);
+    const resolved = rc!.logs.map((l) => duel.interface.parseLog(l)).find((l) => l?.name === "TurnResolved");
+    expect(resolved?.args.turn).to.eq(1n);
+    for (let i = 0; i < 30 && (await duel.duelInfo(id)).turn !== 1n; i++) await new Promise((r) => setTimeout(r, 2000));
 
     progress("Each player decrypts their own army; the rival cannot…");
     const a = await duel.sideHandles(id, 0);
