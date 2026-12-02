@@ -7,7 +7,10 @@ export default tseslint.config(
   {
     ignores: [
       "fhevmTemp/**",
-      "frontend/**",
+      "frontend/dist*/**",
+      "frontend/node_modules/**",
+      "frontend/e2e/**",
+      "frontend/vite.config.ts",
       "tmp/**",
       ".coverage_artifacts/**",
       ".coverage_cache/**",
@@ -37,6 +40,7 @@ export default tseslint.config(
   },
   {
     files: ["**/*.ts"],
+    ignores: ["frontend/**"],
     languageOptions: {
       parserOptions: {
         project: "./tsconfig.json",
@@ -53,5 +57,17 @@ export default tseslint.config(
         { argsIgnorePattern: "_", varsIgnorePattern: "_" },
       ],
     },
-  }
+  },
+  {
+    // The browser game: its own tsconfig (DOM, Vite) and the same rules.
+    files: ["frontend/src/**/*.ts"],
+    languageOptions: {
+      globals: { ...globals.browser },
+      parserOptions: { project: "./frontend/tsconfig.json" },
+    },
+    rules: {
+      "@typescript-eslint/no-floating-promises": ["error", { ignoreIIFE: true, ignoreVoid: true }],
+      "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "_", varsIgnorePattern: "_" }],
+    },
+  },
 );

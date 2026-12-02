@@ -1,7 +1,7 @@
 // End-to-end check against a running Hardhat node with the FHEVM mock, using the *frontend's own*
 // contract bindings (the human-readable ABIs in frontend/src/chain.ts and duel.ts).
 //   terminal 1: npx hardhat node
-//   terminal 2: npx hardhat deploy --network localhost && npx hardhat run scripts/e2e-local.ts --network localhost
+//   terminal 2: npx hardhat deploy --network localhost && npx hardhat run scripts/e2e/games.ts --network localhost
 import { readFileSync } from "node:fs";
 import { Contract, Interface, hexlify, type Signer } from "ethers";
 import { deployments, ethers, fhevm } from "hardhat";

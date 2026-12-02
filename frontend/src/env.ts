@@ -1,5 +1,5 @@
 // Wallet/config checks that must not pull in ethers: they run on every page load.
-import type { Eip1193Provider } from "ethers";
+import type { Eip1193Provider, Signer } from "ethers";
 
 declare global {
   interface Window {
@@ -68,10 +68,8 @@ export function friendlyError(e: unknown): string {
 }
 
 /** Stop before encrypting anything when the wallet cannot pay for the transaction. */
-export async function requireGas(user: string) {
-  const balance = BigInt(
-    (await window.ethereum!.request({ method: "eth_getBalance", params: [user, "latest"] })) as string,
-  );
+export async function requireGas(signer: Signer) {
+  const balance = await signer.provider!.getBalance(await signer.getAddress());
   if (balance === 0n) throw Object.assign(new Error(NEED_GAS), { code: "INSUFFICIENT_FUNDS" });
 }
 

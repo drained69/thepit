@@ -1,9 +1,9 @@
 // The sparring bot end to end: with scripts/duel-bot.ts running against the same local node (as signer #1),
 // a player finds the bot's duel through the lobby, joins it and plays it to a proven result.
 //   npx hardhat run scripts/duel-bot.ts --network localhost   (in another terminal)
-//   npx hardhat run scripts/e2e-bot.ts --network localhost
+//   npx hardhat run scripts/e2e/bot.ts --network localhost
 import { deployments, ethers, fhevm } from "hardhat";
-import { assert, loadFrontend, ok, quiet, wire } from "./lib/e2e";
+import { assert, loadFrontend, ok, quiet, wire } from "./lib";
 
 async function main() {
   await fhevm.initializeCLIApi();

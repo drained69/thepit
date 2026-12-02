@@ -3,12 +3,12 @@
 // relayer SDK, so it stands in for the SDK; everything else (contract calls, decryption requests, polling,
 // result handling) is the shipped frontend code.
 //   npx hardhat node   |   npx hardhat deploy --network localhost
-//   npx hardhat run scripts/e2e-frontend.ts --network localhost
+//   npx hardhat run scripts/e2e/frontend-clients.ts --network localhost
 import { Contract } from "ethers";
 import { deployments, ethers, fhevm } from "hardhat";
-import type { Cell, Snapshot } from "../frontend/src/types";
+import type { Cell, Snapshot } from "../../frontend/src/types";
 
-import { abi, assert, loadFrontend, ok, quiet, wire } from "./lib/e2e";
+import { abi, assert, loadFrontend, ok, quiet, wire } from "./lib";
 
 async function main() {
   await fhevm.initializeCLIApi();

@@ -63,3 +63,30 @@ jobs:
       - name: Node log (on failure)
         if: failure()
         run: tail -n 80 node.log
+
+  e2e:
+    name: Shipped clients and sparring bot end to end (local FHEVM node)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run compile
+      - name: Start a local FHEVM node and deploy
+        run: |
+          npx hardhat node --no-deploy > node.log 2>&1 &
+          for i in $(seq 1 90); do curl -s -o /dev/null http://127.0.0.1:8545 && break; sleep 1; done
+          npx hardhat deploy --network localhost
+      - name: Contracts through the frontend's own bindings and clients
+        run: npm run e2e:local
+      - name: A full duel against the sparring bot
+        run: npm run e2e:bot
+      - name: Node log (on failure)
+        if: failure()
+        run: tail -n 80 node.log

@@ -142,7 +142,7 @@ export class SepoliaBackend implements Backend {
   }
 
   async start(hq: Cell, s0: number, s1: number, difficulty: Difficulty, progress: Progress): Promise<Snapshot> {
-    await requireGas(this.user);
+    await requireGas(this.signer);
     progress("Encrypting your throne and strengths…");
     const enc = await this.fhe
       .createEncryptedInput(this.address, this.user)
@@ -221,7 +221,7 @@ export class SepoliaBackend implements Backend {
   }
 
   async claim(progress: Progress): Promise<Wallet> {
-    await requireGas(this.user);
+    await requireGas(this.signer);
     progress("Claiming 100 embers from the faucet…");
     await (await this.embers.claim()).wait();
     return this.wallet(progress);
