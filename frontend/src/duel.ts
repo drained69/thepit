@@ -68,13 +68,16 @@ export class DuelBackend implements Backend {
   readonly kind = "duel" as const;
   /** Latest block time seen (seconds); turn deadlines are compared against this. */
   private now = 0;
+  /** When `now` was read, by this computer's clock, to count down between reads. */
+  private nowAt = 0;
   /** True once the duel has ended on-chain (proven finish, forfeit or draw). */
   get ended(): boolean {
     return (this.duel?.status ?? 0) >= STATUS.Over;
   }
   duel: DuelState | null = null;
   private signer!: Signer;
-  private user!: string;
+  /** The wallet account this tab plays as (set by connect). */
+  user!: string;
   private arena!: Contract;
   private embers!: Contract;
   private embersAddress!: string;
@@ -86,6 +89,19 @@ export class DuelBackend implements Backend {
     private readonly address: string,
     readonly invite?: number,
   ) {}
+
+  /** Re-reads who has sealed this turn and the deadline. Public data only: nothing is decrypted. */
+  async status(): Promise<DuelState | null> {
+    if (!this.duel || this.ended) return this.duel;
+    await this.info();
+    return this.duel;
+  }
+
+  /** Seconds left to seal this turn, by the chain's clock. */
+  secondsLeft(): number {
+    if (!this.duel?.deadline) return 0;
+    return Math.max(0, Math.round(this.duel.deadline - this.now - (Date.now() - this.nowAt) / 1000));
+  }
 
   inviteLink(): string {
     const u = new URL(location.href);
@@ -162,12 +178,15 @@ export class DuelBackend implements Backend {
     const { turn, status } = await this.info();
     // The duel may already be over (e.g. your rival claimed a timeout): show it instead of sealing.
     if (status !== STATUS.Active) return this.snapshot(progress);
-    progress("Encrypting your orders…");
-    const enc = await this.fhe.createEncryptedInput(this.address, this.user).add8(o0).add8(o1).encrypt();
-    progress("Sealing your orders…");
-    await confirmed(
-      this.arena.commitOrders(d.id, hexlify(enc.handles[0]), hexlify(enc.handles[1]), hexlify(enc.inputProof)),
-    );
+    // Already sealed this turn (e.g. before reloading the page): sealing again would revert, so just wait.
+    if (!this.duel!.committed[d.side]) {
+      progress("Encrypting your orders…");
+      const enc = await this.fhe.createEncryptedInput(this.address, this.user).add8(o0).add8(o1).encrypt();
+      progress("Sealing your orders…");
+      await confirmed(
+        this.arena.commitOrders(d.id, hexlify(enc.handles[0]), hexlify(enc.handles[1]), hexlify(enc.inputProof)),
+      );
+    }
     // If you sealed second, that transaction already resolved the turn.
     await this.waitFor(
       async () => {
@@ -287,6 +306,7 @@ export class DuelBackend implements Backend {
     // Deadlines are enforced with block time, so judge them by the chain's clock, not this computer's.
     const block = await this.signer.provider!.getBlock("latest");
     this.now = block ? Number(block.timestamp) : Date.now() / 1000;
+    this.nowAt = Date.now();
     const late = d.status === STATUS.Active && this.now > d.deadline;
     d.canClaim = late && d.committed[d.side] && !d.committed[1 - d.side];
     return { turn: Number(i.turn), status: d.status, deadline: d.deadline };

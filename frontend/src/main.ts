@@ -1,13 +1,14 @@
 // ThePit's page entry: wires the controls to the game flow. The Sepolia and duel clients (with ethers and the
 // Zama SDK) load only when a wallet button is used.
 import type { SepoliaBackend } from "./chain";
+import type { DuelBackend } from "./duel";
 import { ARENA_ADDRESS, INVITE, PIT_ADDRESS } from "./config";
 import { chainAvailable, onPhone } from "./env";
 import { LOCAL } from "./fhe";
 import { begin, chronicle, finish, run, seal, startOver } from "./game";
 import { setupPage } from "./page";
-import { render, select, setOrder } from "./render";
-import { alive, state } from "./state";
+import { render, renderDuelClock, select, setOrder } from "./render";
+import { alive, isDuel, state } from "./state";
 import type { Difficulty, Order } from "./types";
 import { $, busy, log, short } from "./ui";
 
@@ -217,6 +218,49 @@ document.querySelectorAll<HTMLAnchorElement>("a[data-go]").forEach((a) => {
     } else $(go === "duel" ? "playDuel" : "playChain").click();
   });
 });
+
+// Duels: while you choose, keep "who has sealed" fresh (public reads, nothing decrypted) and count down the
+// turn deadline every second. If the rival claims a timeout meanwhile, show the proven result.
+let lastPoll = 0;
+setInterval(() => {
+  if (state.phase !== "playing" || !isDuel() || !$("busy").classList.contains("hidden")) return;
+  renderDuelClock();
+  if (Date.now() - lastPoll < 10_000) return;
+  lastPoll = Date.now();
+  const b = state.backend as DuelBackend;
+  const before = JSON.stringify(b.duel);
+  b.status()
+    .then(() => {
+      if (state.backend !== b || state.phase !== "playing" || !$("busy").classList.contains("hidden")) return;
+      if (b.ended) {
+        log("The duel has ended on-chain.", "gold");
+        state.phase = "over";
+        void finish();
+      } else if (JSON.stringify(b.duel) !== before) render();
+    })
+    .catch(() => undefined); // a missed poll is harmless: the next one retries
+}, 1000);
+
+// One browser wallet, several accounts: a tab keeps playing as the account it connected with. If the wallet
+// switches, say so before the player seals from the wrong account.
+let watchingAccounts = false;
+function watchAccounts() {
+  const eth = window.ethereum as { on?: (event: string, fn: (accounts: string[]) => void) => void } | undefined;
+  if (watchingAccounts || !eth?.on) return;
+  watchingAccounts = true;
+  eth.on("accountsChanged", (accounts) => {
+    const me = state.backend?.user;
+    const now = accounts[0];
+    if (!me || !now || state.phase === "setup" || now.toLowerCase() === me.toLowerCase()) return;
+    log(
+      `Your wallet switched to ${short(now)}, but this tab plays as ${short(me)}. Switch back before you seal, or reload the page to play as ${short(now)}.`,
+      "bad",
+    );
+  });
+}
+watchAccounts();
+window.addEventListener("ethereum#initialized", watchAccounts, { once: true });
+setTimeout(watchAccounts, 3000);
 
 $("seal").onclick = seal;
 $("finish").onclick = finish;

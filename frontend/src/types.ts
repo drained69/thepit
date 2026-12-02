@@ -56,6 +56,8 @@ export interface Backend {
   readonly label: string;
   /** chain: solo on Sepolia · duel: player vs player on Sepolia */
   readonly kind: "chain" | "duel";
+  /** The wallet account this tab plays as, once connected. */
+  readonly user?: string;
   start(hq: Cell, s0: number, s1: number, difficulty: Difficulty, progress: Progress): Promise<Snapshot>;
   hall(progress: Progress): Promise<Hall>;
   play(o0: Order, o1: Order, progress: Progress): Promise<Snapshot>;

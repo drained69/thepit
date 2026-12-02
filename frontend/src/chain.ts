@@ -62,7 +62,8 @@ export class SepoliaBackend implements Backend {
   readonly label: string;
   readonly kind = "chain" as const;
   private signer!: Signer;
-  private user!: string;
+  /** The wallet account this tab plays as (set by connect). */
+  user!: string;
   private pit!: Contract;
   private embers!: Contract;
   private embersAddress!: string;

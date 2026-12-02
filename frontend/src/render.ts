@@ -230,6 +230,16 @@ function renderDuel() {
       ? `Duel #${d.id}: waiting for a rival. Seal your first orders now; they go in once someone joins.`
       : `Duel #${d.id} vs ${d.rival ? `${short(d.rival)}` : "?"} · you hold the ${d.side === 0 ? "bottom" : "top"} half`;
   box.append(line);
+  if (d.status === 1) {
+    // Both players seal every turn in secret and the second seal resolves it, so it is always "your move"
+    // until you have sealed. Say where the rival stands and how long is left: a missed deadline forfeits.
+    const clock = document.createElement("p");
+    clock.id = "duelClock";
+    clock.className = "duel-clock";
+    clock.setAttribute("aria-live", "polite");
+    box.append(clock);
+    renderDuelClock();
+  }
   if (d.side === 0 && d.status === 0) {
     const copy = document.createElement("button");
     copy.className = "btn";
@@ -252,6 +262,28 @@ function renderDuel() {
     claimBtn.onclick = () => hooks.claimForfeit();
     box.append(claimBtn);
   }
+}
+
+/** The duel's turn status and countdown. Cheap: updates one line, so it can run every second. */
+export function renderDuelClock() {
+  const el = document.getElementById("duelClock");
+  const b = state.backend as DuelBackend | null;
+  const d = b?.duel;
+  if (!el || !b || !d || d.status !== 1) return;
+  const left = b.secondsLeft();
+  const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  const rivalSealed = d.committed[1 - d.side];
+  el.classList.toggle("urgent", left > 0 && left < 180 && !d.committed[d.side]);
+  el.textContent =
+    left === 0
+      ? d.committed[d.side] && !rivalSealed
+        ? "Your rival missed the deadline."
+        : "The deadline has passed. Seal now: your rival can claim the win if you do not."
+      : d.committed[d.side]
+        ? `You sealed this turn. Waiting for your rival (${clock} left).`
+        : rivalSealed
+          ? `Your rival has sealed. Your turn: ${clock} left to seal, or you forfeit.`
+          : `Both of you choose at once. ${clock} left to seal, or you forfeit.`;
 }
 
 function renderWallet() {
@@ -296,6 +328,10 @@ export function render() {
             : "The fog has lifted: this is what was really down there.";
   $("hint").textContent = hint;
 
+  $("ordersEyebrow").textContent = isDuel() ? "Your move · both players seal each turn" : "Your move";
+  const sealedAlready =
+    isDuel() && (state.backend as DuelBackend).duel?.committed[(state.backend as DuelBackend).duel!.side];
+  $("seal").textContent = sealedAlready ? "Sealed · wait for your rival" : "Seal orders";
   if (state.phase === "playing") {
     renderOrders();
     if (isDuel()) renderDuel();

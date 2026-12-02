@@ -215,7 +215,7 @@ export async function finish() {
       log(`The ${WARLORD[w]} throne was at ${cellName(h)}; that warlord ${temper(rv.aggression[w])}.`, "gold"),
     );
     const decoys = rv.foes.filter((f) => f.s === 0 && alive(f)).length;
-    if (decoys) log(`${decoys} of the surviving House armies were decoys.`, "gold");
+    if (decoys) log(`${decoys} of the surviving House armies ${decoys > 1 ? "were decoys" : "was a decoy"}.`, "gold");
   }
   if (rv.proof) log("Outcome proven on-chain with a Zama KMS signature.", "good");
   await loadHall();

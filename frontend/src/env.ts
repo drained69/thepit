@@ -61,7 +61,7 @@ export function friendlyError(e: unknown): string {
     return "You cancelled that in your wallet. Nothing was sent.";
   if (err.code === "INSUFFICIENT_FUNDS" || /insufficient funds/i.test(text)) return NEED_GAS;
   if (NOT_YET_GRANTED.test(text))
-    return "Zama's relayer has not caught up with Sepolia yet. Wait a few seconds, then press Play on Sepolia to resume.";
+    return "Zama's relayer has not caught up with Sepolia yet. Wait a few seconds, then press the same button again to resume your game.";
   if (/relayer|fetch failed|Failed to fetch|NetworkError/i.test(text))
     return "Could not reach Zama's relayer or the Sepolia network. Check your connection and try again.";
   if (err.code === 4902 || /Unrecognized chain|unknown chain/i.test(text))

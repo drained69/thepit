@@ -1501,6 +1501,14 @@ input[type="range"]:active::-webkit-slider-thumb {
   color: var(--muted);
   font-size: 13.5px;
 }
+.duel-clock {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.duel-clock.urgent {
+  color: var(--red-text);
+}
 
 /* wallet */
 .total {
