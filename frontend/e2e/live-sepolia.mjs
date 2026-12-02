@@ -5,6 +5,7 @@
 // The browser gets a fresh, unfunded wallet, so nothing is ever spent: it proves the page talks to the deployed
 // contracts (lobby, Hall of Fame, balances), that Zama's relayer encrypts real inputs, and that a player without
 // Sepolia ETH gets a clear message before anything is encrypted or sent. Set LIVE_URL to test a hosted copy instead.
+// With LIVE_WALLET_KEY (a funded throwaway wallet) it instead plays for real: start a solo game and seal one turn.
 /* global process, console, fetch, window, document, Buffer */
 import { createRequire } from "node:module";
 
@@ -16,7 +17,8 @@ const PIT = process.env.PIT_ADDRESS ?? "0xA3a7A1b757ED3c9a591AC192dAF4463cf92E5E
 const RPC = process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com";
 const URL_BASE = process.env.LIVE_URL ?? "http://localhost:4180/";
 const provider = new JsonRpcProvider(RPC, 11155111, { staticNetwork: true });
-const wallet = Wallet.createRandom().connect(provider);
+const FUNDED = Boolean(process.env.LIVE_WALLET_KEY);
+const wallet = (FUNDED ? new Wallet(process.env.LIVE_WALLET_KEY) : Wallet.createRandom()).connect(provider);
 
 let step = 0;
 const ok = (m) => console.log(`  ${String(++step).padStart(2)}. ${m}`);
@@ -50,6 +52,25 @@ async function walletRequest(method, params = []) {
     default:
       return provider.send(method, params);
   }
+}
+
+/** A real solo game on Sepolia through the UI: start (or resume), then seal one turn and see the board advance. */
+async function playForReal(page) {
+  await page.getByLabel("C6").click();
+  await page.getByRole("button", { name: "Play on Sepolia" }).click();
+  await page.locator("#orders").waitFor({ state: "visible", timeout: 600_000 });
+  await idle(page, 600_000);
+  const errs = await page.locator("#log li.bad").allTextContents();
+  if (errs.length) throw new Error(`errors while starting: ${errs.join(" | ")}`);
+  const before = await page.locator("#turn").textContent();
+  ok(`game on-chain and decrypted: ${before} · ${(await lastLogs(page, 1)).join("")}`);
+  await page.locator("#seal").click();
+  await page.waitForFunction((t) => document.getElementById("turn").textContent !== t, before, { timeout: 600_000 });
+  await idle(page, 600_000);
+  const after = await page.locator("#turn").textContent();
+  const errs2 = await page.locator("#log li.bad").allTextContents();
+  if (errs2.length) throw new Error(`errors while playing: ${errs2.join(" | ")}`);
+  ok(`sealed a turn on Sepolia: ${before} → ${after}`);
 }
 
 async function main() {
@@ -102,7 +123,7 @@ async function main() {
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
 
-    console.log(`\nLive Sepolia smoke test, unfunded wallet ${wallet.address}`);
+    console.log(`\nLive Sepolia smoke test, ${FUNDED ? "funded" : "unfunded"} wallet ${wallet.address}`);
     await page.goto(URL_BASE);
     await page.locator("#board").scrollIntoViewIfNeeded();
     await page.waitForTimeout(800);
@@ -117,6 +138,14 @@ async function main() {
     await page.getByRole("button", { name: "Find open duels" }).click();
     await page.locator("#lobbyList li").first().waitFor({ timeout: 120_000 });
     ok(`lobby read from the live duel contract: "${await page.locator("#lobbyList li").first().textContent()}"`);
+
+    if (FUNDED) {
+      await playForReal(page);
+      const bad = errors.filter((e) => !/favicon/i.test(e));
+      if (bad.length) throw new Error(`page errors:\n${bad.join("\n")}`);
+      console.log("\nLive Sepolia game OK");
+      return;
+    }
 
     await page.getByLabel("C6").click();
     await page.getByRole("button", { name: "Play on Sepolia" }).click();
