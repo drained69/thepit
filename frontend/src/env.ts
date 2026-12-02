@@ -1,5 +1,5 @@
 // Wallet/config checks that must not pull in ethers: they run on every page load.
-import type { Eip1193Provider, Signer } from "ethers";
+import type { ContractTransactionReceipt, ContractTransactionResponse, Eip1193Provider, Signer } from "ethers";
 
 declare global {
   interface Window {
@@ -77,3 +77,20 @@ export async function requireGas(signer: Signer) {
 export function onPhone(): boolean {
   return window.matchMedia?.("(pointer: coarse)").matches && !window.matchMedia("(pointer: fine)").matches;
 }
+
+/**
+ * Waits for a transaction to be mined, then for the wallet's RPC node to reach that block. Public RPCs are often
+ * load-balanced, and a node that is a block behind answers the next read from before the transaction (no game yet,
+ * empty handles), which the relayer then refuses to decrypt.
+ */
+export async function confirmed(
+  sent: Promise<ContractTransactionResponse> | ContractTransactionResponse,
+): Promise<ContractTransactionReceipt> {
+  const tx = await sent;
+  const receipt = await tx.wait();
+  if (!receipt) throw new Error("The transaction was dropped. Please try again.");
+  for (let i = 0; i < 30 && (await tx.provider.getBlockNumber()) < receipt.blockNumber; i++) await pause(1000);
+  return receipt;
+}
+
+export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

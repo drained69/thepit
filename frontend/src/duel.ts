@@ -1,6 +1,6 @@
 // Duel mode on Sepolia: two players, one pit, sealed simultaneous orders. Each wallet decrypts only its
 // own side and what its own armies can see; nothing else about the rival is ever readable until the end.
-import { ensureSepolia, requireGas } from "./env";
+import { confirmed, ensureSepolia, pause, requireGas } from "./env";
 import { BrowserProvider, Contract, getAddress, hexlify, type Signer } from "ethers";
 import {
   DEAD,
@@ -23,6 +23,7 @@ const ZERO = "0x0000000000000000000000000000000000000000000000000000000000000000
 const POLL_MS = 5000;
 
 const DUEL_ABI = [
+  "event DuelCreated(uint256 indexed duelId, address indexed creator)",
   "function createDuel(bytes32 hqRow, bytes32 hqCol, bytes32 s0, bytes32 s1, bytes proof) returns (uint256)",
   "function joinDuel(uint256 duelId, bytes32 hqRow, bytes32 hqCol, bytes32 s0, bytes32 s1, bytes proof)",
   "function cancelDuel(uint256 duelId)",
@@ -137,12 +138,16 @@ export class DuelBackend implements Backend {
     ];
     if (this.invite) {
       progress(`Joining duel #${this.invite}…`);
-      await (await this.arena.joinDuel(this.invite, ...args)).wait();
+      await confirmed(this.arena.joinDuel(this.invite, ...args));
       await this.load(this.invite);
     } else {
       progress("Opening a duel…");
-      await (await this.arena.createDuel(...args)).wait();
-      await this.load(Number(await this.arena.latestDuelOf(this.user)));
+      const receipt = await confirmed(this.arena.createDuel(...args));
+      // The new duel's id comes from the transaction itself, never from a read that could predate it.
+      const created = receipt.logs
+        .map((log) => this.arena.interface.parseLog(log))
+        .find((event) => event?.name === "DuelCreated");
+      await this.load(Number(created ? created.args.duelId : await this.arena.latestDuelOf(this.user)));
     }
     return this.snapshot(progress);
   }
@@ -160,9 +165,9 @@ export class DuelBackend implements Backend {
     progress("Encrypting your orders…");
     const enc = await this.fhe.createEncryptedInput(this.address, this.user).add8(o0).add8(o1).encrypt();
     progress("Sealing your orders…");
-    await (
-      await this.arena.commitOrders(d.id, hexlify(enc.handles[0]), hexlify(enc.handles[1]), hexlify(enc.inputProof))
-    ).wait();
+    await confirmed(
+      this.arena.commitOrders(d.id, hexlify(enc.handles[0]), hexlify(enc.handles[1]), hexlify(enc.inputProof)),
+    );
     // If you sealed second, that transaction already resolved the turn.
     await this.waitFor(
       async () => {
@@ -184,7 +189,7 @@ export class DuelBackend implements Backend {
     const sh: string[] = await this.arena.statusHandles(this.duel!.id);
     const res = await this.fhe.publicDecrypt([...sh]);
     progress("Claiming the timeout on-chain…");
-    await (await this.arena.claimTimeout(this.duel!.id, res.abiEncodedClearValues, res.decryptionProof)).wait();
+    await confirmed(this.arena.claimTimeout(this.duel!.id, res.abiEncodedClearValues, res.decryptionProof));
     await this.load(this.duel!.id);
   }
 
@@ -197,7 +202,7 @@ export class DuelBackend implements Backend {
       const sh: string[] = await this.arena.statusHandles(d.id);
       const res = await this.fhe.publicDecrypt([...sh]);
       progress("Proving the outcome on-chain (and settling the stakes)…");
-      await (await this.arena.finish(d.id, res.abiEncodedClearValues, res.decryptionProof)).wait();
+      await confirmed(this.arena.finish(d.id, res.abiEncodedClearValues, res.decryptionProof));
     }
     progress("The fog lifts: decrypting your rival's side…");
     const info = await this.arena.duelInfo(d.id);
@@ -247,22 +252,22 @@ export class DuelBackend implements Backend {
   async claim(progress: Progress): Promise<Wallet> {
     await requireGas(this.signer);
     progress("Claiming 100 embers from the faucet…");
-    await (await this.embers.claim()).wait();
+    await confirmed(this.embers.claim());
     return this.wallet(progress);
   }
 
   async stake(amount: number, progress: Progress): Promise<Snapshot> {
     if (!(await this.embers.hasClaimed(this.user))) {
       progress("First stake: claiming your free 100 embers…");
-      await (await this.embers.claim()).wait();
+      await confirmed(this.embers.claim());
     }
     if (!(await this.embers.isOperator(this.user, this.address))) {
       progress("Allowing the duel arena to move your embers (ERC-7984 operator, 30 days)…");
-      await (await this.embers.setOperator(this.address, Math.floor(Date.now() / 1000) + 30 * 86400)).wait();
+      await confirmed(this.embers.setOperator(this.address, Math.floor(Date.now() / 1000) + 30 * 86400));
     }
     progress(`Sealing a wager of ${amount} embers. Your rival will never see the amount…`);
     const enc = await this.fhe.createEncryptedInput(this.address, this.user).add64(amount).encrypt();
-    await (await this.arena.placeStake(this.duel!.id, hexlify(enc.handles[0]), hexlify(enc.inputProof))).wait();
+    await confirmed(this.arena.placeStake(this.duel!.id, hexlify(enc.handles[0]), hexlify(enc.inputProof)));
     return this.snapshot(progress);
   }
 
@@ -313,12 +318,23 @@ export class DuelBackend implements Backend {
   private async snapshot(progress: Progress): Promise<Snapshot> {
     const d = this.duel!;
     const { turn } = await this.info();
-    const [mh, vh, sh, stakeH] = await Promise.all([
-      this.arena.sideHandles(d.id, d.side),
-      this.arena.viewHandles(d.id, d.side),
-      this.arena.statusHandles(d.id),
-      this.arena.stakeHandle(d.id, d.side),
-    ]);
+    const read = () =>
+      Promise.all([
+        this.arena.sideHandles(d.id, d.side),
+        this.arena.viewHandles(d.id, d.side),
+        this.arena.statusHandles(d.id),
+        this.arena.stakeHandle(d.id, d.side),
+      ]);
+    let [mh, vh, sh, stakeH] = await read();
+    // An RPC node that is still behind returns empty handles for a side that was just created: wait it out.
+    for (let attempt = 0; [...mh, ...vh].includes(ZERO); attempt++) {
+      if (attempt >= 15)
+        throw new Error(
+          "Sepolia is slow to show your duel. Wait a few seconds, then press the duel button again to resume.",
+        );
+      await pause(1500);
+      [mh, vh, sh, stakeH] = await read();
+    }
     const staked = stakeH !== ZERO;
     const handles = [...mh, ...vh, ...(staked ? [stakeH] : [])] as string[];
     progress("Decrypting what only you can see…");

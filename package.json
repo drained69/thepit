@@ -80,7 +80,7 @@
     "deploy:sepolia": "hardhat deploy --network sepolia",
     "verify:sepolia": "hardhat verify --network sepolia",
     "balance": "node scripts/balance.mjs",
-    "e2e:local": "hardhat run scripts/e2e/games.ts --network localhost && hardhat run scripts/e2e/frontend-clients.ts --network localhost",
+    "e2e:local": "hardhat run scripts/e2e/games.ts --network localhost && hardhat run scripts/e2e/frontend-clients.ts --network localhost && hardhat run scripts/e2e/lagging-rpc.ts --network localhost",
     "e2e:bot": "node scripts/e2e/with-bot.mjs",
     "bot": "hardhat run scripts/duel-bot.ts --network sepolia"
   },

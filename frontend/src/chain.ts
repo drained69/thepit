@@ -1,7 +1,7 @@
 // Sepolia mode: the real game. Every position, strength and warlord decision lives on-chain as an
 // FHE ciphertext. This tab only ever decrypts what the contract's ACL grants to your wallet (or, in
 // spectator mode, what a player delegated to you through Zama's ACL).
-import { ensureSepolia, requireGas } from "./env";
+import { confirmed, ensureSepolia, pause, requireGas } from "./env";
 import { BrowserProvider, Contract, getAddress, hexlify, type Eip1193Provider, type Signer } from "ethers";
 import {
   DEAD,
@@ -22,8 +22,10 @@ import { CHAIN_ID, LOCAL, aclAddress, createFhe, type FhevmInstance } from "./fh
 type Clear = Readonly<Record<`0x${string}`, bigint | boolean | `0x${string}`>>;
 
 const ZERO = "0x0000000000000000000000000000000000000000000000000000000000000000";
+const STALE = "Sepolia is slow to show your latest move. Wait a few seconds, then press Play on Sepolia to resume.";
 
 const PIT_ABI = [
+  "event GameStarted(uint256 indexed gameId, address indexed player, uint8 difficulty)",
   "function startGame(uint8 difficulty, bytes32 hqRow, bytes32 hqCol, bytes32 s0, bytes32 s1, bytes proof) returns (uint256)",
   "function hallOfFame() view returns ((address player, uint64 gameId, uint8 turns, uint8 difficulty)[])",
   "function statsOf(address) view returns (uint32 finished, uint32 victories, uint32 defeats, uint32 survived, uint8 bestVictoryTurns)",
@@ -67,6 +69,8 @@ export class SepoliaBackend implements Backend {
   private fhe!: FhevmInstance;
   private eth!: Eip1193Provider;
   private gameId = 0n;
+  /** The last turn this client has seen. */
+  private turn = 0;
   private auth?: Auth;
 
   /** @param watching a player address to spectate (read-only, via delegated decryption). */
@@ -111,7 +115,7 @@ export class SepoliaBackend implements Backend {
     this.gameId = id;
     if (!this.watching && Number(info.phase) === 1) {
       progress("Finishing last turn (resolve)…");
-      await (await this.pit.resolve(id)).wait();
+      await confirmed(this.pit.resolve(id));
     }
     return this.snapshot(progress);
   }
@@ -152,16 +156,21 @@ export class SepoliaBackend implements Backend {
       .add8(s1)
       .encrypt();
     progress("Descending into the pit (transaction)…");
-    const tx = await this.pit.startGame(
-      difficulty,
-      hexlify(enc.handles[0]),
-      hexlify(enc.handles[1]),
-      hexlify(enc.handles[2]),
-      hexlify(enc.handles[3]),
-      hexlify(enc.inputProof),
+    const receipt = await confirmed(
+      this.pit.startGame(
+        difficulty,
+        hexlify(enc.handles[0]),
+        hexlify(enc.handles[1]),
+        hexlify(enc.handles[2]),
+        hexlify(enc.handles[3]),
+        hexlify(enc.inputProof),
+      ),
     );
-    await tx.wait();
-    this.gameId = await this.pit.latestGameOf(this.user);
+    // The new game's id comes from the transaction itself, never from a read that could predate it.
+    const started = receipt.logs
+      .map((log) => this.pit.interface.parseLog(log))
+      .find((event) => event?.name === "GameStarted");
+    this.gameId = started ? (started.args.gameId as bigint) : await this.pit.latestGameOf(this.user);
     return this.snapshot(progress);
   }
 
@@ -169,17 +178,13 @@ export class SepoliaBackend implements Backend {
     progress("Encrypting your orders…");
     const enc = await this.fhe.createEncryptedInput(this.address, this.user).add8(o0).add8(o1).encrypt();
     progress("Sealing orders · the warlords move (tx 1 of 2)…");
-    await (
-      await this.pit.commitOrders(
-        this.gameId,
-        hexlify(enc.handles[0]),
-        hexlify(enc.handles[1]),
-        hexlify(enc.inputProof),
-      )
-    ).wait();
+    const before = this.turn;
+    await confirmed(
+      this.pit.commitOrders(this.gameId, hexlify(enc.handles[0]), hexlify(enc.handles[1]), hexlify(enc.inputProof)),
+    );
     progress("The pit resolves: battles, thrones, vision (tx 2 of 2)…");
-    await (await this.pit.resolve(this.gameId)).wait();
-    return this.snapshot(progress);
+    await confirmed(this.pit.resolve(this.gameId));
+    return this.snapshot(progress, before + 1);
   }
 
   async finish(progress: Progress): Promise<Reveal> {
@@ -188,7 +193,7 @@ export class SepoliaBackend implements Backend {
     const sh: string[] = await this.pit.statusHandles(this.gameId);
     const res = await this.fhe.publicDecrypt([...sh]);
     progress("Proving the outcome on-chain (and paying out any stake)…");
-    await (await this.pit.finish(this.gameId, res.abiEncodedClearValues, res.decryptionProof)).wait();
+    await confirmed(this.pit.finish(this.gameId, res.abiEncodedClearValues, res.decryptionProof));
 
     progress("The fog lifts: decrypting the House…");
     const rh: string[] = await this.pit.revealHandles(this.gameId);
@@ -223,20 +228,20 @@ export class SepoliaBackend implements Backend {
   async claim(progress: Progress): Promise<Wallet> {
     await requireGas(this.signer);
     progress("Claiming 100 embers from the faucet…");
-    await (await this.embers.claim()).wait();
+    await confirmed(this.embers.claim());
     return this.wallet(progress);
   }
 
   async stake(amount: number, progress: Progress): Promise<Snapshot> {
     if (!(await this.embers.hasClaimed(this.user))) {
       progress("First stake: claiming your free 100 embers…");
-      await (await this.embers.claim()).wait();
+      await confirmed(this.embers.claim());
     }
     await this.ensureOperator(progress);
     progress(`Encrypting a stake of ${amount} embers…`);
     const enc = await this.fhe.createEncryptedInput(this.address, this.user).add64(amount).encrypt();
     progress("Placing your sealed stake…");
-    await (await this.pit.placeStake(this.gameId, hexlify(enc.handles[0]), hexlify(enc.inputProof))).wait();
+    await confirmed(this.pit.placeStake(this.gameId, hexlify(enc.handles[0]), hexlify(enc.inputProof)));
     return this.snapshot(progress);
   }
 
@@ -244,7 +249,7 @@ export class SepoliaBackend implements Backend {
     await this.ensureOperator(progress);
     progress("Paying a scout (the foe you picked and the payment are both encrypted)…");
     const enc = await this.fhe.createEncryptedInput(this.address, this.user).add8(foe).encrypt();
-    await (await this.pit.scout(this.gameId, hexlify(enc.handles[0]), hexlify(enc.inputProof))).wait();
+    await confirmed(this.pit.scout(this.gameId, hexlify(enc.handles[0]), hexlify(enc.inputProof)));
     return this.snapshot(progress);
   }
 
@@ -253,7 +258,7 @@ export class SepoliaBackend implements Backend {
     progress("Delegating your view through Zama's ACL…");
     const acl = new Contract(await aclAddress(this.eth), ACL_ABI, this.signer);
     const expiry = Math.floor(Date.now() / 1000) + 24 * 3600;
-    await (await acl.delegateForUserDecryption(getAddress(friend), this.address, expiry)).wait();
+    await confirmed(acl.delegateForUserDecryption(getAddress(friend), this.address, expiry));
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -262,7 +267,7 @@ export class SepoliaBackend implements Backend {
     if (await this.embers.isOperator(this.user, this.address)) return;
     progress("Allowing ThePit to move your embers (ERC-7984 operator, 30 days)…");
     const until = Math.floor(Date.now() / 1000) + 30 * 24 * 3600;
-    await (await this.embers.setOperator(this.address, until)).wait();
+    await confirmed(this.embers.setOperator(this.address, until));
   }
 
   private async balanceOrNull(progress: Progress): Promise<number | null> {
@@ -273,21 +278,36 @@ export class SepoliaBackend implements Backend {
     return Number(clear[h as `0x${string}`]);
   }
 
-  private async snapshot(progress: Progress): Promise<Snapshot> {
-    const [info, mh, vh, sh, eh] = await Promise.all([
-      this.pit.gameInfo(this.gameId),
-      this.pit.myHandles(this.gameId),
-      this.pit.viewHandles(this.gameId),
-      this.pit.statusHandles(this.gameId),
-      this.pit.embersHandles(this.gameId),
-    ]);
-    const handles = [...mh, ...vh, ...eh.intel, ...eh.intelTurn, ...(eh.staked ? [eh.stake] : [])] as string[];
+  /** Reads the game, waiting out an RPC node that is still behind (empty handles, or the turn not yet advanced). */
+  private async readGame(minTurn: number) {
+    for (let attempt = 0; ; attempt++) {
+      const [info, mh, vh, sh, eh] = await Promise.all([
+        this.pit.gameInfo(this.gameId),
+        this.pit.myHandles(this.gameId),
+        this.pit.viewHandles(this.gameId),
+        this.pit.statusHandles(this.gameId),
+        this.pit.embersHandles(this.gameId),
+      ]);
+      const ready = Number(info.turn) >= minTurn && ![...mh, ...vh, ...sh].includes(ZERO);
+      if (ready) return { info, mh, vh, sh, eh };
+      if (attempt >= 15) throw new Error(STALE);
+      await pause(1500);
+    }
+  }
+
+  private async snapshot(progress: Progress, minTurn = 0): Promise<Snapshot> {
+    const { info, mh, vh, sh, eh } = await this.readGame(minTurn);
+    this.turn = Number(info.turn);
+    // Only handles that exist are sent to the relayer; an unset one reads as its default below.
+    const handles = [...mh, ...vh, ...eh.intel, ...eh.intelTurn, ...(eh.staked ? [eh.stake] : [])].filter(
+      (h) => h !== ZERO,
+    ) as string[];
     progress(this.watching ? "Decrypting the view they shared with you…" : "Decrypting what only you can see…");
     const mine = await this.userDecrypt(
       handles.map((handle) => ({ handle, contractAddress: this.address })),
       progress,
     );
-    const n = (h: string) => Number(mine[h as `0x${string}`]);
+    const n = (h: string, unset = 0) => (h === ZERO ? unset : Number(mine[h as `0x${string}`]));
     progress("Reading the public status flags…");
     const status = await this.fhe.publicDecrypt([...sh]);
     const b = (h: string) => Boolean(status.clearValues[h as `0x${string}`]);
@@ -304,7 +324,7 @@ export class SepoliaBackend implements Backend {
       down: [b(sh[1]), b(sh[2])],
       stake: eh.staked ? n(eh.stake) : null,
       intel: [0, 1, 2, 3].map((f) => {
-        const s = n(eh.intel[f]);
+        const s = n(eh.intel[f], UNKNOWN);
         return s === UNKNOWN ? null : { s, turn: n(eh.intelTurn[f]) };
       }),
     };

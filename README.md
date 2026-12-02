@@ -410,6 +410,7 @@ next one itself.
 | Duel contract tests     | `npm test`                                                     | Differential test of both players' views, privacy between players, wagers, forfeits and anti-griefing, draws, cancel, turn limit                                                                |
 | Bindings and full games | `npm run e2e:local`                                            | Every call the frontend makes exists in the compiled ABI. Full solo and duel games over JSON-RPC                                                                                                |
 | Shipped clients         | `npm run e2e:local`                                            | The real `SepoliaBackend` and `DuelBackend` play a duel from both sides, an invite, a mid-wait ending, and a delegated spectator                                                                |
+| Lagging RPC             | `npm run e2e:local`                                            | The solo client still shows the right game and turn when the wallet's RPC answers from a block behind, as load-balanced public nodes do                                                         |
 | Sparring bot            | `npm run e2e:bot`                                              | A player finds the bot in the lobby, joins and plays a full duel to a proven result                                                                                                             |
 | UI end to end           | `cd frontend && npm run test:ui`                               | The real UI in Chromium: solo to the proven finish, a two-browser duel through the lobby with a forfeit win, and a phone-width game. Optional axe-core checks (`AXE_PATH`)                      |
 | Live solo turn          | `npx hardhat test test/ThePitSepolia.ts --network sepolia`     | One encrypted solo turn on Sepolia                                                                                                                                                              |
@@ -459,6 +460,7 @@ Each warlord keeps one real army home as a guard, so a sweep has to fight throug
 │   └── e2e/                    End-to-end runs against a local node
 │       ├── games.ts            ABI bindings check, full solo and duel games
 │       ├── frontend-clients.ts The shipped frontend clients, both duel sides and a spectator
+│       ├── lagging-rpc.ts      The solo client against an RPC node that lags a block behind
 │       ├── bot.ts              A full duel against the bot (run by with-bot.mjs)
 │       ├── with-bot.mjs        Starts the bot and runs bot.ts
 │       └── lib.ts              Shared helpers
@@ -481,26 +483,26 @@ Each warlord keeps one real army home as a guard, so a sweep has to fight throug
 
 Run from the repository root unless noted.
 
-| Command                                 | Does                                                            |
-| --------------------------------------- | --------------------------------------------------------------- |
-| `npm run compile`                       | Compile contracts and generate TypeChain bindings               |
-| `npm test`                              | Mock FHEVM test suite                                           |
-| `npm run coverage`                      | Solidity coverage                                               |
-| `npm run lint`                          | solhint, ESLint and Prettier checks                             |
-| `npm run prettier:write`                | Format everything                                               |
-| `npm run chain`                         | Local Hardhat node with the FHEVM mock                          |
-| `npm run deploy:localhost`              | Deploy to the local node                                        |
-| `npm run deploy:sepolia`                | Deploy to Sepolia                                               |
-| `npm run verify:sepolia -- <address> …` | Verify a contract on Etherscan                                  |
-| `npm run test:sepolia`                  | Run the live Sepolia tests                                      |
-| `npm run e2e:local`                     | Bindings, full games and shipped clients against the local node |
-| `npm run e2e:bot`                       | A full duel against the sparring bot on the local node          |
-| `npm run bot`                           | Run the sparring bot on Sepolia                                 |
-| `npm run balance`                       | Balance simulator                                               |
-| `cd frontend && npm run dev`            | Frontend dev server                                             |
-| `cd frontend && npm run build`          | Type-check and production build                                 |
-| `cd frontend && npm run test:ui`        | UI end to end in Chromium (needs the local node)                |
-| `cd frontend && npm run test:live`      | Smoke test against the live contracts                           |
+| Command                                 | Does                                                                      |
+| --------------------------------------- | ------------------------------------------------------------------------- |
+| `npm run compile`                       | Compile contracts and generate TypeChain bindings                         |
+| `npm test`                              | Mock FHEVM test suite                                                     |
+| `npm run coverage`                      | Solidity coverage                                                         |
+| `npm run lint`                          | solhint, ESLint and Prettier checks                                       |
+| `npm run prettier:write`                | Format everything                                                         |
+| `npm run chain`                         | Local Hardhat node with the FHEVM mock                                    |
+| `npm run deploy:localhost`              | Deploy to the local node                                                  |
+| `npm run deploy:sepolia`                | Deploy to Sepolia                                                         |
+| `npm run verify:sepolia -- <address> …` | Verify a contract on Etherscan                                            |
+| `npm run test:sepolia`                  | Run the live Sepolia tests                                                |
+| `npm run e2e:local`                     | Bindings, full games, shipped clients and a lagging RPC on the local node |
+| `npm run e2e:bot`                       | A full duel against the sparring bot on the local node                    |
+| `npm run bot`                           | Run the sparring bot on Sepolia                                           |
+| `npm run balance`                       | Balance simulator                                                         |
+| `cd frontend && npm run dev`            | Frontend dev server                                                       |
+| `cd frontend && npm run build`          | Type-check and production build                                           |
+| `cd frontend && npm run test:ui`        | UI end to end in Chromium (needs the local node)                          |
+| `cd frontend && npm run test:live`      | Smoke test against the live contracts                                     |
 
 If `binaries.soliditylang.org` is blocked on your network, prefix any Hardhat command with `SOLCJS=1` to compile with
 the solc-js build from npm.

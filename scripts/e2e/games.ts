@@ -24,6 +24,9 @@ function checkBindings(label: string, fragments: string[], artifact: string) {
     const outs = (x: typeof f) => x.outputs.map((o) => o.format("sighash")).join(",");
     if (outs(f) !== outs(c)) throw new Error(`${label}: ${f.name} returns (${outs(c)}), frontend expects (${outs(f)})`);
   });
+  front.forEachEvent((e) => {
+    if (!compiled.getEvent(e.topicHash)) throw new Error(`${label}: ${e.format()} is not emitted by the contract`);
+  });
   console.log(`  ✓ ${label}: ${fragments.length} bindings match the compiled contract`);
 }
 
