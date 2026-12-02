@@ -16,9 +16,11 @@ Built on the Zama Protocol (FHEVM) for the Zama Developer Program, Season 5: Con
 
 Verified live: `test/ThePitSepolia.ts` plays a full encrypted turn on Sepolia (start, sealed stake, orders, resolution,
 user and public decryption) with real gas of 10.7M (`startGame`), 5.8M (`commitOrders`) and 10.9M (`resolve`), all under
-the 16,777,216 per-transaction cap.
+the 16,777,216 per-transaction cap. `test/ThePitDuelSepolia.ts` plays a real duel turn between two wallets on the live
+arena (open, join, both seal, resolution at 10.6M gas, each player decrypts only their own side), and
+`frontend/e2e/live-sepolia.mjs` passes against the hosted site at https://www.trythepit.xyz.
 
-_Hosted game link, video and X thread: added once published._
+_Video and X thread: added once published._
 
 You command two armies and hide a throne in a 6×6 pit. Every position, every strength and every decision is an FHE
 ciphertext on Sepolia. You only ever see your own units and the enemies standing next to them. Capture the enemy throne
