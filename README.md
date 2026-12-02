@@ -1,334 +1,536 @@
+<div align="center">
+
 # ThePit
 
 **A fog-of-war strategy game where even the developer can't see the map.**
 
-Built on the Zama Protocol (FHEVM) for the Zama Developer Program, Season 5: Confidential Gaming.
+Every army, throne, order and wager is an FHE ciphertext on Ethereum Sepolia, computed on by the
+[Zama Protocol](https://www.zama.org/). Players see only what their own armies can see.
 
-**Play it: [www.trythepit.xyz](https://www.trythepit.xyz/)**
+[![CI](https://github.com/drained69/zama/actions/workflows/ci.yml/badge.svg)](https://github.com/drained69/zama/actions/workflows/ci.yml)
+[![Deploy](https://github.com/drained69/zama/actions/workflows/pages.yml/badge.svg)](https://github.com/drained69/zama/actions/workflows/pages.yml)
+[![Network: Sepolia](https://img.shields.io/badge/network-Sepolia-6b5bd6)](#live-deployment)
+[![Built with Zama FHEVM](https://img.shields.io/badge/built%20with-Zama%20FHEVM-ffd208)](#zama-tooling)
+[![License: BSD-3-Clause-Clear](https://img.shields.io/badge/license-BSD--3--Clause--Clear-blue)](LICENSE)
 
-**Live on Sepolia:**
+**[Play it at www.trythepit.xyz](https://www.trythepit.xyz/)** · [Contracts](#live-deployment) ·
+[For judges](#for-judges) · [How it works](#architecture) · [Run it yourself](#getting-started)
 
-| Contract                      | Address                                                                                                                         |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| ThePit (solo)                 | [`0xA3a7A1b757ED3c9a591AC192dAF4463cf92E5E31`](https://sepolia.etherscan.io/address/0xA3a7A1b757ED3c9a591AC192dAF4463cf92E5E31) |
-| ThePitDuel (player vs player) | [`0x39c2E98423fd961B13950967c425927bA0ea120f`](https://sepolia.etherscan.io/address/0x39c2E98423fd961B13950967c425927bA0ea120f) |
-| Embers (ERC-7984 token)       | [`0x2dE0149476A9fA51DdE98751189833f813d3600A`](https://sepolia.etherscan.io/address/0x2dE0149476A9fA51DdE98751189833f813d3600A) |
+_Zama Developer Program, Season 5: Confidential Gaming_
 
-Verified live: `test/ThePitSepolia.ts` plays a full encrypted turn on Sepolia (start, sealed stake, orders, resolution,
-user and public decryption) with real gas of 10.7M (`startGame`), 5.8M (`commitOrders`) and 10.9M (`resolve`), all under
-the 16,777,216 per-transaction cap. `test/ThePitDuelSepolia.ts` plays a real duel turn between two wallets on the live
-arena (open, join, both seal, resolution at 10.6M gas, each player decrypts only their own side), and
-`frontend/e2e/live-sepolia.mjs` passes against the hosted site at https://www.trythepit.xyz.
+</div>
 
-_Video and X thread: added once published._
+---
 
-You command two armies and hide a throne in a 6×6 pit. Every position, every strength and every decision is an FHE
-ciphertext on Sepolia. You only ever see your own units and the enemies standing next to them. Capture the enemy throne
-to win.
+## Contents
+
+1. [Overview](#overview)
+2. [Live deployment](#live-deployment)
+3. [For judges](#for-judges)
+4. [How to play](#how-to-play)
+5. [Why it needs FHE](#why-it-needs-fhe)
+6. [Architecture](#architecture)
+7. [Confidentiality model](#confidentiality-model)
+8. [FHE cost and limits](#fhe-cost-and-limits)
+9. [Zama tooling](#zama-tooling)
+10. [Getting started](#getting-started)
+11. [Testing and verification](#testing-and-verification)
+12. [Project structure](#project-structure)
+13. [Command reference](#command-reference)
+14. [Limitations](#limitations)
+15. [Roadmap](#roadmap)
+16. [License](#license)
+
+## Overview
+
+You command two armies and hide a throne in a 6×6 pit. Positions, strengths and orders are encrypted on-chain, and the
+contract computes battles and line of sight without ever decrypting them. You see your own units and any enemy standing
+next to them. Everything else stays dark. Capture the enemy throne to win.
 
 There are two ways to play:
 
-- **Duel (player vs player):** two people who don't trust each other or anyone else. Each seals encrypted orders every
-  turn, and the contract resolves both at once. There is no game server and no referee, and neither player can read the
-  other's side, not even the developer. Fog of war between strangers used to need a trusted server; FHE replaces it.
-- **Solo (against the House):** two encrypted warlords with encrypted randomness, each hiding its throne somewhere in a
-  3×3 zone and keeping a guard at home, plus scouting, difficulty levels and an on-chain Hall of Fame.
+- **Duel (player vs player).** Two strangers seal encrypted orders each turn and the contract resolves both at once.
+  There is no game server, no referee and no trusted party. Neither player can read the other's side, and nor can the
+  developer. Until now, fog of war between strangers needed a trusted server; FHE replaces it.
+- **Solo (against the House).** Two warlords driven by encrypted on-chain randomness each hide a throne somewhere in a
+  3×3 zone and keep a guard at home. Solo adds scouting, three difficulty levels, sealed stakes and an on-chain Hall of
+  Fame.
+
+Around the game sit a confidential ERC-7984 token (**Embers**) for stakes and scouting, a spectator mode built on ACL
+delegation, and a sparring bot so a lone player always has someone to duel.
+
+## Live deployment
+
+| Contract                       | Sepolia address                                                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `ThePit`: solo game            | [`0xA3a7A1b757ED3c9a591AC192dAF4463cf92E5E31`](https://sepolia.etherscan.io/address/0xA3a7A1b757ED3c9a591AC192dAF4463cf92E5E31) |
+| `ThePitDuel`: player vs player | [`0x39c2E98423fd961B13950967c425927bA0ea120f`](https://sepolia.etherscan.io/address/0x39c2E98423fd961B13950967c425927bA0ea120f) |
+| `Embers`: ERC-7984 token       | [`0x2dE0149476A9fA51DdE98751189833f813d3600A`](https://sepolia.etherscan.io/address/0x2dE0149476A9fA51DdE98751189833f813d3600A) |
+
+**Web app:** [www.trythepit.xyz](https://www.trythepit.xyz/), built and deployed by GitHub Actions from this repository.
+
+**Checked live on Sepolia:**
+
+| Check                                                   | Result                                                                                                                            |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `test/ThePitSepolia.ts`: one full solo turn             | Start, sealed stake, orders, resolution, user and public decryption. Gas: `startGame` 10.7M, `commitOrders` 5.8M, `resolve` 10.9M |
+| `test/ThePitDuelSepolia.ts`: one duel turn, two wallets | Open, join, both seal, resolve at 10.6M gas. Each player decrypts only their own side; the rival is refused                       |
+| `frontend/e2e/live-sepolia.mjs`: the hosted site        | Loads the live contracts, reads the lobby, guides an unfunded wallet, and Zama's relayer encrypts an input the contract accepts   |
+
+Every transaction stays under the 16,777,216 gas cap that EIP-7825 enforces on Sepolia.
+
+_Demo video and X thread: linked here once published._
 
 ## For judges
 
-**Try it in this order** at [www.trythepit.xyz](https://www.trythepit.xyz/):
+Every game on the site is the real, encrypted game on Sepolia. You need a browser wallet (MetaMask or similar) and a
+little Sepolia ETH; a faucet link sits above the board. A rules dialog opens on your first visit.
 
-Every game in the UI is the real, encrypted one on Sepolia: you need a wallet with a little Sepolia ETH. The rules
-dialog opens on your first visit.
+**Try it in this order:**
 
-1. **Solo.** Press **Play on Sepolia**. Each turn is two transactions (about a minute), and you sign one message per
-   session so your own armies can be decrypted for you.
-2. **Duel, even on your own.** Open **Join an open duel** and press **Find open duels**: a sparring bot
-   (`scripts/duel-bot.ts`) keeps a duel waiting during judging. Join it from the list; the bot seals its orders right
-   after yours, so each turn resolves at once.
-3. **Duel a friend.** Press **Duel a rival (Sepolia)**, send the invite link, and play from two wallets. Each turn is
-   one transaction per player.
+1. **Solo.** Press **Play on Sepolia**. Sign one message per session so your armies can be decrypted for you. Each turn
+   is two transactions, about a minute in total.
+2. **Duel, even on your own.** Open **Join an open duel** and press **Find open duels**. A sparring bot, run around the
+   clock by GitHub Actions, keeps a duel waiting. Join it; the bot seals right after you, so each turn resolves at once.
+3. **Duel a friend.** Press **Duel a rival (Sepolia)**, send the invite link, and play from a second wallet. Each turn
+   costs one transaction per player.
+4. **Spectate.** In a solo game, **Let a friend watch** grants a second address your exact view for 24 hours through
+   Zama's ACL delegation. The friend uses **Watch a friend's game**.
 
-**How ThePit maps to the judging criteria:**
+**How ThePit meets the judging criteria:**
 
-| Criterion              | ThePit                                                                                                                                                                                                                                                       |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Confidentiality**    | The game cannot exist without it. Every position, strength, order, wager and warlord decision is a ciphertext. Vision is computed under FHE and released only to its owner through the ACL. Two strangers can play fog of war with no server and no referee. |
-| **Game Design & Fun**  | Simultaneous sealed orders, decoys that look exactly like real armies, bluffing, sealed wagers, scouting as a paid gamble, three difficulty levels, a Hall of Fame. The difficulty curve was tuned on 20,000 simulated games per setting.                    |
-| **Playability & UX**   | A browser board with keyboard controls, fading "last seen" marks, a chronicle of every turn, and a reveal of the whole map at the end. Duels need one transaction per player per turn; stalling forfeits after 15 minutes.                                   |
-| **Ease of Onboarding** | A first-visit rules dialog, free embers from a faucet (claimed automatically on your first stake), a lobby of open duels, a sparring bot so you never wait for an opponent, and invite links.                                                                |
+| Criterion              | ThePit                                                                                                                                                                                                                                         |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Confidentiality**    | The game cannot exist without it. Every position, strength, order, wager and warlord decision is a ciphertext. Vision is computed under FHE and released to its owner alone through the ACL. Strangers play fog of war with no trusted server. |
+| **Game design & fun**  | Simultaneous sealed orders, decoy armies indistinguishable from real ones, bluffing, sealed wagers, scouting as a paid gamble, three difficulty levels and a Hall of Fame. Difficulty was tuned on 20,000 simulated games per setting.         |
+| **Playability & UX**   | A board you can play with mouse, touch or keyboard, fading "last seen" marks, a chronicle of every turn, plain-language wallet errors, and a full reveal of the map at the end. Duels cost one transaction per player per turn.                |
+| **Ease of onboarding** | A first-visit rules dialog, free Embers from a faucet (claimed for you on your first stake), an open-duel lobby, an always-on sparring bot, invite links, and a one-tap "Open in MetaMask" on phones.                                          |
 
-**What is checked, and how:** 30 contract tests on Zama's mock, including differential tests of every encrypted turn
-against plain rules. The real UI is played end to end in Chromium against a local FHEVM node (solo to the proven finish;
-a duel created, found in the lobby, joined, played and won by forfeit). End-to-end scripts drive the shipped frontend
-clients and the sparring bot. The solo game was also played live on Sepolia. CI runs on every push. See "Check it
-without trusting the UI" below.
+**Quality evidence:** 30 contract tests on Zama's mock, including differential tests that replay random games against a
+plaintext model of the rules. The real UI is played end to end in Chromium, with zero axe-core accessibility violations.
+Scripted end-to-end runs drive the shipped clients and the sparring bot. CI runs all of it on every push; see
+[Testing and verification](#testing-and-verification).
 
-## Duel mode: fog of war with no trusted server
+## How to play
 
-`contracts/ThePitDuel.sol`. The creator hides a throne in the bottom half and shares an invite link (`?duel=ID`); the
-rival joins and hides theirs in the top half.
+| Element    | Rule                                                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Board      | 6×6, cells A1 to F6. Solo: you hold the bottom half, the warlords the top. Duel: the creator holds the bottom half, the joiner the top                       |
+| Setup      | Hide your throne in your half and split a strength budget of 12 between armies A and B. A 12/0 split makes B a **decoy** that looks exactly like a real army |
+| Orders     | Each turn, each army holds or moves one cell north, south, west or east. Orders are sealed (encrypted) and resolved simultaneously                           |
+| Battles    | Armies on the same cell fight. The stronger survives with the difference in strength; a tie destroys both                                                    |
+| Captures   | An army with strength above 0 on an enemy throne captures it. A decoy cannot capture                                                                         |
+| Vision     | You see an enemy only while it stands within one cell, diagonals included, of one of your living armies                                                      |
+| Victory    | Solo: take both warlord thrones. Duel: take the rival's throne                                                                                               |
+| Defeat     | Your throne is captured, or both your armies fall                                                                                                            |
+| Turn limit | 30 turns. Solo: surviving refunds your stake. Duel: a draw refunds both wagers                                                                               |
+| Deadline   | Duel only: 15 minutes per turn. A player who stops sealing forfeits; if neither seals, the duel is a draw                                                    |
 
-- **Sealed simultaneous orders.** Each player commits encrypted orders. The **second** commit moves every army, fights
-  every battle, checks both thrones and computes both players' vision in the same transaction (13.3M HCU, 4.8M gas).
-  That makes one transaction per player per turn, and nobody can react to the other's move.
-- **Private by construction.** Each player can decrypt only their own armies, throne and view. Tests prove the rival and
-  outsiders are refused.
-- **Sealed wagers (ERC-7984).** Each player may stake embers before the first orders. You never learn how much your
-  rival risked. The winner receives both stakes as one encrypted transfer, and a draw refunds them.
-- **No stalling.** Each turn has a 15-minute deadline. A player who stops sealing orders forfeits; if neither seals, the
-  duel is a draw. A forfeit claim must carry a KMS-signed proof that neither throne has fallen yet, so a player who has
-  already lost cannot wait out the clock to steal the win.
-- **Proven result, then the fog lifts.** `finish` verifies the KMS signatures on the two public "lost" flags, settles
-  the wagers, records wins, losses and draws per address, and makes both sides public.
-- **Exactly checked.** Duels have no randomness, so the test suite replays random duels against a plaintext model and
-  compares every army, throne flag and both players' views after every turn.
+**Solo extras**
 
-## Why this game can't exist on a transparent chain
+- **Warlords.** Each warlord has a hidden temper drawn with `FHE.randEuint8` that sets how often it hunts your throne.
+  Its moves are computed on encrypted state, so even reading the contract does not predict them.
+- **Difficulty.** Easy, Normal or Hard (public, chosen at start) sets the temper range: the warlords hunt 0–1, 1–2 or
+  2–3 times in 4.
+- **Scouting.** Pay 5 Embers to learn the true strength of an enemy you can currently see. You are charged only if it is
+  in sight and you can pay, and nobody else learns what you bought.
+- **Stakes.** Stake up to 50 Embers before your first turn. Victory pays 3×, surviving refunds, defeat loses it.
+- **Hall of Fame.** Every proven outcome updates `statsOf(player)`. Victories enter a top-10 `hallOfFame()`, ranked by
+  difficulty and then by fewest turns.
 
-| On a normal chain                                        | In ThePit                                                                                                                              |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Fog of war is fake: anyone can read the map from storage | Positions are `euint8` ciphertexts. Vision is computed homomorphically and granted to you alone through the ACL                        |
-| A decoy army (strength 0) is visible as a decoy          | Strength is encrypted, so a decoy looks exactly like a real army until it fights                                                       |
-| Bots are scripts you can read and exploit                | Each warlord's temper comes from `FHE.randEuint8` and its moves are computed on encrypted state. Nobody can predict it                 |
-| The result needs trusted reporting                       | Win and loss flags are public FHE values. `finish` verifies the Zama KMS signatures on-chain before recording the outcome              |
-| Bets are public, so others can copy or front-run them    | Your stake is an encrypted ERC-7984 transfer. Only you can see the amount, and the payout is encrypted too                             |
-| Paying for information leaks what you bought             | Scouting charges, checks visibility and reveals strength under encryption. You are charged only if the foe is in sight and you can pay |
-| Spectating means exposing everything                     | A friend can watch your exact fog of war through Zama's ACL user-decryption delegation, and never the House                            |
+**Duel extras**
 
-When the game ends the fog lifts. Every hidden value becomes publicly decryptable and the UI shows where the House
-really was.
+- **Sealed wagers.** Each player may stake up to 50 Embers. You never learn your rival's amount. The winner receives
+  both stakes as one encrypted transfer.
+- **Lobby and invites.** Open duels are listed in the lobby, and an invite link (`?duel=ID`) opens straight into one.
 
-## Modes and progression
+## Why it needs FHE
 
-- **Difficulty** (public, chosen at start): Easy, Normal or Hard sets how often the warlords hunt your throne (0–1, 1–2
-  or 2–3 times in 4). Each warlord's exact temper is still drawn with encrypted randomness and stays hidden.
-- **Hall of Fame** (on-chain): every proven outcome updates `statsOf(player)`, and victories enter a top-10
-  `hallOfFame()` ranked hardest first, then fewest turns. Only outcomes verified by KMS signatures in `finish` reach it.
-- **Memory of shadows:** the UI keeps a fading "?" where you last saw each enemy, for 3 turns. It is client-side only;
-  the chain never tells you where they went.
-- **How to play:** a short rules dialog opens on your first visit and stays available from the header.
+| On a transparent chain                                   | In ThePit                                                                                                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Fog of war is fake: anyone can read the map from storage | Positions are `euint8` ciphertexts. Vision is computed homomorphically and granted to you alone through the ACL                            |
+| A decoy (strength 0) is visibly a decoy                  | Strength is encrypted, so a decoy looks like a real army until it fights                                                                   |
+| Simultaneous moves need commit-reveal and a second round | Both sealed orders are resolved under FHE in the same transaction that receives the second one. Nothing is ever revealed to resolve a turn |
+| Game AI is a script you can read and exploit             | Warlord temper comes from `FHE.randEuint8`, and every warlord move is computed on encrypted state                                          |
+| Results need a trusted reporter                          | Win and loss flags are public FHE values. `finish` verifies the Zama KMS signatures on-chain before recording any outcome                  |
+| Bets are public, so they can be copied or front-run      | Stakes are encrypted ERC-7984 transfers. Only you see the amount, and the payout is encrypted too                                          |
+| Paying for information reveals what you bought           | Scouting charges, checks visibility and reveals strength entirely under encryption                                                         |
+| Spectating means exposing the whole game                 | A friend watches your exact fog of war through delegated user decryption, never the House's secrets                                        |
 
-## How a turn works
+When a game ends, the fog lifts: `finish` makes every hidden value publicly decryptable and the UI shows the whole map.
 
-Each turn is two transactions, so each stays under the 20M HCU per-transaction limit.
+## Architecture
 
-1. **`commitOrders`**: your two encrypted orders (hold, N, S, W, E) plus the warlords' encrypted moves. They chase your
-   throne 1/4 or 2/4 of the time and wander otherwise.
-2. **`resolve`**: battles, then throne captures, then vision.
-   - **Battles:** armies on the same cell fight. The stronger side survives with the difference; a tie kills both.
-   - **Throne captures:** a decoy cannot capture.
-   - **Vision:** a foe is visible only if it stands within one cell, diagonals included, of a living army of yours.
+```mermaid
+flowchart LR
+  subgraph Browser["Browser (frontend/)"]
+    UI["Board and panels<br/>render.ts · game.ts"]
+    Clients["Contract clients<br/>chain.ts (solo) · duel.ts (duel)"]
+    SDK["Zama relayer SDK<br/>fhe.ts"]
+    UI --> Clients --> SDK
+  end
+  Wallet["Wallet<br/>(EIP-1193)"]
+  subgraph Sepolia["Ethereum Sepolia"]
+    Pit["ThePit<br/>solo game"]
+    Duel["ThePitDuel<br/>duels"]
+    Embers["Embers<br/>ERC-7984"]
+    ACL["Zama ACL"]
+    Pit -- "stakes, scouting, payouts" --> Embers
+    Duel -- "wagers, pot" --> Embers
+    Pit & Duel -. "allow / allowThis" .-> ACL
+  end
+  Zama["Zama coprocessor,<br/>KMS and relayer"]
+  Bot["Sparring bot<br/>scripts/duel-bot.ts<br/>(GitHub Actions)"]
 
-Measured FHE cost (from `npx hardhat test`, using Zama's HCU table):
-
-| Transaction    | HCU (cap 20,000,000) | Depth (cap 5,000,000) |
-| -------------- | -------------------- | --------------------- |
-| `startGame`    | 1,932,064            | 285,000               |
-| `commitOrders` | 8,668,776            | 367,034               |
-| `resolve`      | 14,203,224           | 1,480,000             |
-| `placeStake`   | 736,032              | 519,000               |
-| `scout`        | 859,128              | 480,000               |
-
-Gas: the heaviest transaction (`resolve`) measures about 5.1M gas in the mock, well under the 16,777,216 per-transaction
-cap that EIP-7825 (Fusaka) enforces on Sepolia. The test suite checks every transaction against both limits.
-
-## Embers: the confidential economy (ERC-7984)
-
-`contracts/Embers.sol` is an ERC-7984 confidential token built on OpenZeppelin Confidential Contracts. Every balance and
-every transfer amount is encrypted.
-
-- **Faucet:** `claim()` gives 100 EMB once per address.
-- **Sealed stake:** call `placeStake(gameId, encryptedAmount)` before your first turn (maximum 50). It needs
-  `embers.setOperator(thePit, until)` first. A Victory pays 3×, surviving 30 turns refunds the stake, and a Defeat keeps
-  it. If your balance is too low, ERC-7984 moves 0 instead of reverting, so even a failed stake reveals nothing.
-- **Scouting:** `scout(gameId, foe)` costs 5 EMB and grants you the true strength of a foe currently in sight, as a
-  snapshot from that turn. Price, payment check and reveal are all FHE: `select(seen, 5, 0)`, then
-  `eq(paid, 5) && seen`, then `select(ok, strength, UNKNOWN)`.
-- **Bankroll:** the deploy script mints 1,000,000 EMB to ThePit to cover payouts.
-
-## Spectator mode (ACL delegation)
-
-A player calls `ACL.delegateForUserDecryption(friend, thePit, expiry)`; the UI's **Let a friend watch** button does this
-for 24 hours. The friend opens **Watch a friend's game** and decrypts the player's view with a delegated user-decryption
-request. The friend sees exactly what the player sees and nothing of the House. This is covered by a test and needs no
-change to the game contract.
-
-## Try it
-
-### 1. Play on Sepolia
-
-```bash
-npm install
-npx hardhat vars set MNEMONIC        # a wallet that holds Sepolia ETH
-npx hardhat vars set INFURA_API_KEY
-npx hardhat deploy --network sepolia # prints: ThePit contract: 0x…
-cd frontend && VITE_PIT_ADDRESS=0x… VITE_DUEL_ADDRESS=0x… npm run dev
+  Clients -- "transactions" --> Wallet --> Pit & Duel
+  SDK -- "encrypt inputs, user and public decryption" --> Zama
+  Sepolia <-- "FHE computation, KMS signatures" --> Zama
+  Bot -- "joins, seals, finishes" --> Duel
 ```
 
-| Do                                                       | See                                                                                                                     |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Press **Play on Sepolia** and approve the wallet prompts | The Zama relayer SDK loads. `startGame` sends your throne and strengths encrypted                                       |
-| Approve the one-time signature                           | It authorises user decryption for this session. Your armies appear, decrypted for your wallet only                      |
-| Seal a turn                                              | Two transactions: `commitOrders`, then `resolve`. After that the board shows only what the ACL lets your wallet decrypt |
-| Finish the game                                          | `finish` checks the KMS-signed outcome on-chain. The House's secrets become public and the board reveals them           |
+### Contracts
 
-You can also pass the contract address in the URL: `http://localhost:5173/?pit=0x…`. To host the game on GitHub Pages
-(it is served at www.trythepit.xyz), run the **Deploy frontend to Pages** workflow (setup steps are in
-[SUBMISSION.md](SUBMISSION.md)). CI runs the contract tests and the frontend build on every push.
+| Contract                                               | Responsibility                                                                                                                                    |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`contracts/ThePit.sol`](contracts/ThePit.sol)         | Solo game: encrypted board state, warlord AI with encrypted randomness, battles, vision, sealed stakes, scouting, KMS-proven finish, Hall of Fame |
+| [`contracts/ThePitDuel.sol`](contracts/ThePitDuel.sol) | Duels: lobby, sealed simultaneous orders, per-player vision, sealed wagers, turn deadlines and forfeits, KMS-proven finish, win/loss records      |
+| [`contracts/Embers.sol`](contracts/Embers.sol)         | ERC-7984 confidential token (OpenZeppelin Confidential Contracts) with a one-time 100 EMB faucet                                                  |
 
-### 2. Keep a sparring partner online for duels
+`ThePit` and `ThePitDuel` accept any ERC-7984 token in their constructors. The deploy script mints a 1,000,000 EMB
+bankroll to `ThePit` to cover solo payouts.
 
-With a second funded wallet (`npx hardhat vars set PRIVATE_KEY_2`), run the bot. It keeps one duel open in the lobby,
-joins other open duels, seals right after its rival, finishes with the KMS proof and claims timeouts. It only decrypts
-its own side, like any player.
+### A solo turn
+
+Each solo turn is split into two transactions so each stays under the 20M HCU per-transaction limit:
+
+1. **`commitOrders(gameId, o0, o1, proof)`** stores your two encrypted orders and computes the warlords' encrypted
+   moves.
+2. **`resolve(gameId)`** moves every army, fights battles, checks throne captures, recomputes your vision, and grants
+   you decryption rights to your new view.
+
+### A duel turn
+
+```mermaid
+sequenceDiagram
+  participant A as Player A (browser)
+  participant D as ThePitDuel
+  participant B as Player B (browser)
+  A->>D: commitOrders(id, enc(orders A), proof)
+  Note over D: Stored sealed. Nobody can read it
+  B->>D: commitOrders(id, enc(orders B), proof)
+  Note over D: The second seal resolves the turn under FHE:<br/>moves, battles, captures, both players' vision
+  D-->>A: ACL: A may decrypt A's armies and view
+  D-->>B: ACL: B may decrypt B's armies and view
+  A->>A: user-decrypt own board (EIP-712)
+  B->>B: user-decrypt own board (EIP-712)
+```
+
+### Finishing a game
+
+The "throne fallen" flags are public FHE values. To end a game, the client asks the Zama relayer to publicly decrypt
+them and passes the cleartexts and the KMS signatures to `finish`. The contract checks them with `FHE.checkSignatures`
+before settling stakes, updating records and making the hidden state publicly decryptable. A forged outcome is rejected.
+A forfeit claim must also prove, with a signed decryption, that neither throne has fallen yet, so a player who has
+already lost cannot run out the clock to steal the win.
+
+### Frontend
+
+A dependency-light Vite + TypeScript app ([`frontend/`](frontend/)). The heavy clients (ethers and the Zama SDK) are
+split out and load on first use.
+
+| Module                    | Role                                                                                   |
+| ------------------------- | -------------------------------------------------------------------------------------- |
+| `src/main.ts`             | Entry point: wires the controls to the game flow                                       |
+| `src/game.ts`             | Game flow: start or resume, seal orders, scout, finish and prove                       |
+| `src/render.ts`           | Board and side panels, drawn from the game state                                       |
+| `src/state.ts`            | Game state and pure helpers                                                            |
+| `src/page.ts`             | Page chrome: rules dialog, navigation, live-contracts table                            |
+| `src/config.ts`           | Contract addresses (live defaults, overridable by build variables or URL)              |
+| `src/chain.ts`, `duel.ts` | Contract clients for solo and duels, behind one `Backend` interface (`types.ts`)       |
+| `src/fhe.ts`              | Creates the Zama relayer SDK instance, or the local mock for `VITE_FHEVM=local` builds |
+| `src/env.ts`              | Wallet environment: network switching, gas pre-check, plain-language errors            |
+| `src/hero.ts`, `ui.ts`    | Landing-page fog animation; small DOM helpers                                          |
+
+## Confidentiality model
+
+Who can decrypt what, while a game is in progress:
+
+| Value                                             | You | Rival / stranger | Delegated spectator | Everyone after `finish` |
+| ------------------------------------------------- | :-: | :--------------: | :-----------------: | :---------------------: |
+| Your armies' positions and strengths, your throne | ✅  |        ❌        |   ✅ (solo only)    |           ✅            |
+| Enemies inside your vision                        | ✅  |        ❌        |   ✅ (solo only)    |           ✅            |
+| Enemies outside your vision, the House's thrones  | ❌  |        ❌        |         ❌          |           ✅            |
+| Warlord temper and moves (solo)                   | ❌  |        ❌        |         ❌          |       ✅ (temper)       |
+| Your orders                                       | ✅  |        ❌        |         ❌          |           ❌            |
+| Your stake or wager                               | ✅  |        ❌        |   ✅ (solo only)    |           ❌            |
+| Your Embers balance                               | ✅  |        ❌        |         ❌          |           ❌            |
+| Scouting intel you bought                         | ✅  |        ❌        |   ✅ (solo only)    |           ❌            |
+| "Throne fallen" flags                             | ✅  |        ✅        |         ✅          |           ✅            |
+
+Public by design: when each player seals, that a stake or scout happened (never its amount, target or result), the turn
+number, the chosen difficulty, and which half of the board each duelist holds.
+
+## FHE cost and limits
+
+Measured by the test suite on Zama's mock with Zama's HCU table (`npx hardhat test` prints this table). Every
+transaction is asserted against the 20,000,000 HCU and 5,000,000 depth limits and the 16,777,216 gas cap.
+
+| Transaction                                        |        HCU |     Depth | Gas (mock) | Gas (live Sepolia) |
+| -------------------------------------------------- | ---------: | --------: | ---------: | -----------------: |
+| `ThePit.startGame`                                 |  3,860,096 |   547,000 |      2.85M |              10.7M |
+| `ThePit.commitOrders`                              |  8,666,776 |   367,034 |      3.29M |               5.8M |
+| `ThePit.resolve`                                   | 14,203,224 | 1,480,000 |      5.15M |              10.9M |
+| `ThePit.placeStake`                                |    736,032 |   519,000 |      0.47M |                  – |
+| `ThePit.scout`                                     |  1,925,160 |   626,000 |      1.30M |                  – |
+| `ThePitDuel.createDuel`                            |    736,064 |   285,000 |      1.04M |                  – |
+| `ThePitDuel.joinDuel`                              |    647,064 |   285,000 |      1.04M |                  – |
+| `ThePitDuel.commitOrders` (1st)                    |          0 |         0 |      0.28M |                  – |
+| `ThePitDuel.commitOrders` (2nd, resolves the turn) | 13,250,592 | 1,010,032 |      4.77M |              10.6M |
+
+Live gas is higher than mock gas because Sepolia charges for the FHE operations the coprocessor performs. The heaviest
+live transaction uses 65% of the gas cap. That budget is why the board is 6×6, with two armies a side and 30 turns.
+
+## Zama tooling
+
+| Zama tool                                                                                 | Where ThePit uses it                                                                   |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `@fhevm/solidity` 0.11.1: `euint8`, `euint64`, `ebool`, arithmetic, comparisons, `select` | All game logic: movement, battles, captures, vision, warlord AI, stake and scout maths |
+| `FHE.randEuint8` (on-chain encrypted randomness)                                          | Warlord thrones, spawns, strengths, temper and every warlord move                      |
+| ACL: `allow`, `allowThis`, `allowTransient`                                               | Per-player vision, private armies, handing amounts to the token contract               |
+| Encrypted inputs with proofs (`externalEuint8`, `externalEuint64`)                        | Thrones, strength splits, orders, stakes and wagers                                    |
+| User decryption (EIP-712)                                                                 | Players read their own board, intel, stake and balance                                 |
+| Delegated user decryption (`ACL.delegateForUserDecryption`)                               | Spectator mode                                                                         |
+| Public decryption with on-chain `FHE.checkSignatures`                                     | Status flags, the KMS-proven `finish`, forfeit claims, and lifting the fog             |
+| OpenZeppelin Confidential Contracts 0.5.3 (ERC-7984), built with Zama                     | Embers token, sealed stakes, scout payments, payouts                                   |
+| `@zama-fhe/relayer-sdk` 0.4.1                                                             | Browser encryption plus user, delegated and public decryption on Sepolia               |
+| `@fhevm/hardhat-plugin`, `@fhevm/mock-utils`                                              | Mock network, `debugger` for the differential tests, `computeTransactionHCU`, local UI |
+| Zama Hardhat template, `ZamaEthereumConfig`                                               | Project base and Sepolia protocol addresses                                            |
+
+**Considered and not adopted:**
+
+| Tool                                           | Decision                                                                                                                                                                        |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@fhevm/solidity` 0.13.x                       | Adds `FHE.isIn` and `FHE.sum`, which ThePit does not need. OpenZeppelin Confidential Contracts 0.5.3 pins 0.11.1 as its peer dependency, and the Sepolia addresses are the same |
+| `@zama-fhe/sdk` (successor to the relayer SDK) | Planned (see [Roadmap](#roadmap)). 0.4.1 is the version the official template and the Hardhat mock implement, and it is what ThePit has been verified with on Sepolia           |
+| `@fhevm/hardhat-plugin-v3`, `@fhevm/forge`     | Hardhat 3 and Foundry variants. ThePit stays on the template's Hardhat 2 stack                                                                                                  |
+| cUSDT / `ERC7984ERC20Wrapper`                  | ThePit accepts any ERC-7984 token, so it could stake wrapped stablecoins. Embers keeps the game free to try                                                                     |
+
+## Getting started
+
+### Prerequisites
+
+- Node.js 20 or newer, and npm
+- For Sepolia: a wallet with Sepolia ETH (about 0.3 ETH covers a deploy and many turns) and an RPC endpoint
+
+### Install
+
+```bash
+git clone https://github.com/drained69/zama.git thepit && cd thepit
+npm install
+(cd frontend && npm install)
+npm run compile
+```
+
+### Run the tests (no network needed)
+
+```bash
+npm test          # 30 contract tests on Zama's FHEVM mock, about 3 minutes
+npm run lint      # Solidity, TypeScript (contracts, scripts and frontend) and formatting
+```
+
+### Play locally against a mock FHEVM node
+
+```bash
+npx hardhat node                          # terminal 1: local node with Zama's FHEVM mock
+npx hardhat deploy --network localhost    # terminal 2
+cd frontend && VITE_FHEVM=local npm run dev
+```
+
+Then open http://localhost:5173 with a browser wallet connected to `http://127.0.0.1:8545` (chain ID 31337), using one
+of the node's printed test accounts.
+
+### Deploy to Sepolia
+
+Configuration lives in Hardhat's variable store on your machine, never in the repository:
+
+| Variable            | Required | Purpose                                                       |
+| ------------------- | -------- | ------------------------------------------------------------- |
+| `PRIVATE_KEY`       | yes\*    | Deployer wallet. \*Or `MNEMONIC` for a 12-word phrase         |
+| `SEPOLIA_RPC_URL`   | yes\*    | Any Sepolia RPC. \*Or `INFURA_API_KEY` to use Infura          |
+| `PRIVATE_KEY_2`     | no       | Second wallet, for the live duel test and as the bot's wallet |
+| `ETHERSCAN_API_KEY` | no       | Source verification on Etherscan                              |
+
+```bash
+npx hardhat vars set PRIVATE_KEY
+npx hardhat vars set SEPOLIA_RPC_URL
+npm run deploy:sepolia     # prints the Embers, ThePit and ThePitDuel addresses
+```
+
+### Point the frontend at your contracts
+
+The frontend uses the live addresses above by default. To use your own, set them at build time or in the URL:
+
+| Setting                                 | Where                  | Effect                                                    |
+| --------------------------------------- | ---------------------- | --------------------------------------------------------- |
+| `VITE_PIT_ADDRESS`, `VITE_DUEL_ADDRESS` | `frontend/.env`, build | Solo and duel contracts                                   |
+| `VITE_FHEVM=local`                      | build                  | Use a local FHEVM node and Zama's mock instead of Sepolia |
+| `VITE_BASE`                             | build                  | Base path when hosting under a sub-path                   |
+| `?pit=0x…`, `?arena=0x…`                | URL                    | Override the contracts for one visit                      |
+| `?duel=ID`                              | URL                    | Open an invite to duel `ID`                               |
+
+```bash
+cd frontend && cp .env.example .env && npm run dev
+```
+
+### Host it
+
+The **Deploy frontend to Pages** workflow builds `frontend/` and publishes it to GitHub Pages on every push that changes
+it. The custom domain comes from `frontend/public/CNAME`. Setup steps, including DNS, are in
+[SUBMISSION.md](SUBMISSION.md).
+
+### Run the sparring bot
+
+The bot keeps one duel open in the lobby, joins other players' open duels, seals right after its rival, claims timeouts,
+and finishes games with the KMS proof. It decrypts only its own side, like any player. It plays as `PRIVATE_KEY_2` if
+set, otherwise `PRIVATE_KEY`.
 
 ```bash
 npm run bot
 ```
 
-Or let GitHub run it: add a repository secret `BOT_PRIVATE_KEY` (a throwaway wallet with a little Sepolia ETH) and the
-**Sparring bot** workflow (`.github/workflows/sparring-bot.yml`) keeps the bot online in roughly five-hour shifts. Start
-the first shift from the Actions tab with **Run workflow**.
+To keep it online without a machine, add a repository secret `BOT_PRIVATE_KEY` (a throwaway wallet with a little Sepolia
+ETH) and start the **Sparring bot** workflow once from the Actions tab. It runs in five-hour shifts and schedules the
+next one itself.
 
-`npm run test:live` in `frontend/` checks the real site against the live Sepolia contracts with a fresh, unfunded
-wallet: the page loads the deployed addresses, reads the lobby, tells a player without ETH what to do, and Zama's
-relayer encrypts an input that the live contract accepts. Nothing is spent.
+## Testing and verification
 
-### 3. Play the real UI on a laptop (local FHEVM node)
+| Suite                   | Command                                                        | What it proves                                                                                                                                                                                  |
+| ----------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Solo contract tests     | `npm test`                                                     | Differential test against a plaintext model, ACL privacy, KMS-proven finish and forged-outcome rejection, stakes and payouts, scouting, spectator, difficulty, Hall of Fame, HCU and gas limits |
+| Duel contract tests     | `npm test`                                                     | Differential test of both players' views, privacy between players, wagers, forfeits and anti-griefing, draws, cancel, turn limit                                                                |
+| Bindings and full games | `npm run e2e:local`                                            | Every call the frontend makes exists in the compiled ABI. Full solo and duel games over JSON-RPC                                                                                                |
+| Shipped clients         | `npm run e2e:local`                                            | The real `SepoliaBackend` and `DuelBackend` play a duel from both sides, an invite, a mid-wait ending, and a delegated spectator                                                                |
+| Sparring bot            | `npm run e2e:bot`                                              | A player finds the bot in the lobby, joins and plays a full duel to a proven result                                                                                                             |
+| UI end to end           | `cd frontend && npm run test:ui`                               | The real UI in Chromium: solo to the proven finish, a two-browser duel through the lobby with a forfeit win, and a phone-width game. Optional axe-core checks (`AXE_PATH`)                      |
+| Live solo turn          | `npx hardhat test test/ThePitSepolia.ts --network sepolia`     | One encrypted solo turn on Sepolia                                                                                                                                                              |
+| Live duel turn          | `npx hardhat test test/ThePitDuelSepolia.ts --network sepolia` | One duel turn between two funded wallets on the live arena                                                                                                                                      |
+| Live site               | `cd frontend && npm run test:live`                             | The built (or hosted, with `LIVE_URL`) site against the live contracts and relayer, with an unfunded wallet. Spends nothing                                                                     |
+| Balance simulator       | `npm run balance`                                              | 20,000 plaintext games per strategy and difficulty                                                                                                                                              |
 
-The frontend can run against a local Hardhat node with Zama's mock instead of Sepolia (`VITE_FHEVM=local`; the mock is
-only bundled in that mode). `npm run test:ui` in `frontend/` builds that version and plays it in Chromium with an
-injected wallet: a solo game to the proven finish, then a duel between two browsers through the lobby, three sealed
-turns, a missed deadline and the forfeit win.
+The `e2e:*` and `test:ui` commands need a local node first: `npx hardhat node`, then
+`npx hardhat deploy --network localhost`.
 
-```bash
-npx hardhat node
-npx hardhat deploy --network localhost
-cd frontend && npm run test:ui
-```
+**Continuous integration** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every push:
 
-### 4. Check it without trusting the UI
+1. Contracts: compile, lint, and the full mock test suite
+2. Frontend: type-check and production build
+3. UI end to end in Chromium against a local FHEVM node
+4. Shipped clients and the sparring bot end to end against a separate local node
 
-```bash
-npm install
-npm test                                                  # mock FHEVM: 29 tests (solo + duel), about 3 minutes
-npx hardhat test test/ThePitSepolia.ts --network sepolia  # one real encrypted turn on Sepolia
-npm run balance                                           # 20k simulated games per strategy
-```
-
-**End to end over JSON-RPC.** Start a local node with Zama's FHEVM mock and deploy (`npx hardhat node`, then
-`npx hardhat deploy --network localhost`), then run `npm run e2e:local`. It does three things:
-
-1. **Checks the bindings.** Every contract call written in the frontend (`frontend/src/chain.ts`, `duel.ts`) must exist
-   in the compiled contracts with the same signature and return types.
-2. **Plays real games.** A full solo game (stake, scouting, proven finish, payout, Hall of Fame) and a full two-wallet
-   duel (wagers, sealed turns, proven finish, pot payout, records).
-3. **Runs the shipped frontend clients.** The real `DuelBackend` and `SepoliaBackend` drive a duel from both sides,
-   including the invite, an open duel, and a duel that ends while a player waits, plus a solo game watched by a
-   delegated spectator. Hardhat's `fhevm` object stands in for the browser SDK, since it has the same API.
-
-The mock suite contains:
-
-- **A differential test.** It plays random games turn by turn and compares the encrypted contract against a plaintext
-  copy of the rules (`test/ThePit.ts`, `resolveModel`). Your moves, battles, throne captures and vision must match
-  exactly. Warlord moves must be legal single steps.
-- **ACL tests.** Neither the player nor a stranger can decrypt any House value, and a stranger cannot decrypt your
-  armies.
-- **An end-to-end test.** It plays to the end, proves the outcome with a KMS-signed public decryption and checks that
-  the revealed thrones match the hidden state. A forged outcome is rejected.
-- **HCU checks.** Every transaction is checked against the 20M total and 5M depth limits.
-- **Embers tests.** Faucet, private balances, stake clamping, the silent zero-transfer when underfunded, payouts for
-  each outcome, scouting a visible foe versus an unseen one, and the operator requirement.
-- **A spectator test.** Delegated decryption works only after delegation and never reaches the House.
-- **Difficulty and Hall of Fame tests.** Each level's temper range, out-of-range rejection, per-player stats for every
-  proven outcome, and the ranking order.
-- **A gas check.** Every transaction must stay under the 16,777,216 per-transaction gas cap (EIP-7825).
-
-The balance simulator (`scripts/balance.mjs`, with `AGG_BASE=0|1|2` for the difficulty) mirrors the contract. Over
-20,000 games per row, a blind scripted raider that sweeps every cell of both 3×3 throne zones (no vision, no scouting)
-does this:
+**Game balance.** The simulator (`scripts/balance.mjs`) mirrors the contract rules. A blind scripted raider that sweeps
+every cell of both throne zones, with no vision and no scouting, wins this often over 20,000 games per cell:
 
 | Difficulty | Raid 12 + decoy | Raid 8 + guard 4 | Raid 6 + guard 6 | Turtle at home |
 | ---------- | --------------- | ---------------- | ---------------- | -------------- |
-| Easy       | 46% win         | 57% win          | 55% win          | never wins     |
-| Normal     | 25% win         | 43% win          | 43% win          | never wins     |
-| Hard       | 12% win         | 27% win          | 28% win          | never wins     |
+| Easy       | 46%             | 57%              | 55%              | never wins     |
+| Normal     | 25%             | 43%              | 43%              | never wins     |
+| Hard       | 12%             | 27%              | 28%              | never wins     |
 
-Each warlord keeps one real army (strength 3–6) home as a guard, so sweeping its zone means fighting through it. A
-player who uses vision, the fading "last seen" marks and scouting should do better.
+Each warlord keeps one real army home as a guard, so a sweep has to fight through it. A player who uses vision, the
+"last seen" marks and scouting does better.
 
-## Repository
+## Project structure
 
-| Path                        | What                                                                                                             |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `contracts/ThePit.sol`      | The game: encrypted state, warlord brain, battles, vision, sealed stakes, scouting, KMS-proved finish            |
-| `contracts/ThePitDuel.sol`  | Player-vs-player duels: sealed simultaneous orders, sealed wagers, timeouts, proven finish                       |
-| `test/ThePitDuel.ts`        | Duel tests: differential model, privacy between players, wagers, forfeits, turn limit, cancel                    |
-| `test/ThePitDuelSepolia.ts` | One real duel turn on Sepolia between two of your accounts                                                       |
-| `contracts/Embers.sol`      | ERC-7984 confidential game token with a faucet                                                                   |
-| `test/ThePit.ts`            | Mock-mode tests: differential model, ACL privacy, end-to-end, HCU budget                                         |
-| `test/ThePitSepolia.ts`     | One real encrypted turn on Sepolia                                                                               |
-| `deploy/deploy.ts`          | `hardhat-deploy` script                                                                                          |
-| `scripts/balance.mjs`       | Plaintext balance simulator                                                                                      |
-| `frontend/`                 | Vite + TypeScript UI. `src/chain.ts` (solo), `src/duel.ts` (duels, lobby), `src/fhe.ts` (Zama SDK or local mock) |
-| `frontend/e2e/`             | The real UI played end to end in Chromium against a local FHEVM node                                             |
-| `scripts/duel-bot.ts`       | Sparring bot for duels (`npm run bot`)                                                                           |
-| `scripts/e2e-*.ts`          | End-to-end checks: bindings, full games, shipped clients, the bot                                                |
-
-## Zama tooling map
-
-| Zama tool                                                                                  | Where ThePit uses it                                                        |
-| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| `@fhevm/solidity` 0.11.1: `euint8`/`euint64`/`ebool` and arithmetic, comparisons, `select` | All game logic, warlord brain, vision, stake and scout math                 |
-| `FHE.randEuint8` (on-chain encrypted randomness)                                           | Warlord thrones, spawns, strengths, temper and every warlord move           |
-| ACL: `allow`, `allowThis`, `allowTransient`                                                | Per-player vision, private armies, handing amounts to the token contract    |
-| Encrypted inputs with proofs (`externalEuint8/64`)                                         | Throne, strengths, orders and stake                                         |
-| User decryption (EIP-712)                                                                  | The player reads their own board, intel, stake and balance                  |
-| Delegated user decryption (`ACL.delegateForUserDecryption`)                                | Spectator mode                                                              |
-| Public decryption with on-chain `FHE.checkSignatures`                                      | Status flags, the KMS-proved `finish`, and the fog lifting                  |
-| OpenZeppelin Confidential Contracts 0.5.3 (ERC-7984), built with Zama                      | Embers token, sealed stakes, scout payments, payouts                        |
-| `@fhevm/hardhat-plugin` and `@fhevm/mock-utils`                                            | Mock network, `debugger` for the differential test, `computeTransactionHCU` |
-| `@zama-fhe/relayer-sdk`                                                                    | Browser encryption, user, delegated and public decryption on Sepolia        |
-| Zama Hardhat template, `ZamaEthereumConfig`                                                | Project base and Sepolia protocol addresses                                 |
-
-Considered but not adopted, and why:
-
-| Tool                                                           | Decision                                                                                                                                                                                                  |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@fhevm/solidity` 0.13.x                                       | Adds `FHE.isIn` and `FHE.sum`, which ThePit does not need. OpenZeppelin Confidential Contracts 0.5.3 pins 0.11.1 as its peer dependency, and the Sepolia addresses are identical in both, so 0.11.1 stays |
-| `@zama-fhe/sdk` / `@fhevm/sdk` (successors to the relayer SDK) | Planned migration once ThePit has run against live Sepolia. The 0.4.1 API is what the official template and the test mock implement                                                                       |
-| `@fhevm/hardhat-plugin-v3`, `@fhevm/forge`                     | Hardhat 3 and Foundry variants. ThePit stays on the template's Hardhat 2 stack                                                                                                                            |
-| cUSDT / `ERC7984ERC20Wrapper`                                  | ThePit accepts any ERC-7984 token in its constructor, so it could stake cUSDT instead of Embers. Embers keeps the demo free                                                                               |
-
-### Compiling behind a firewall
-
-Hardhat downloads `solc` from binaries.soliditylang.org. If that host is blocked, compile with the solc-js build from
-npm:
-
-```bash
-SOLCJS=1 npx hardhat test
+```text
+.
+├── contracts/
+│   ├── ThePit.sol              Solo game against two encrypted warlords
+│   ├── ThePitDuel.sol          Player-vs-player duels
+│   └── Embers.sol              ERC-7984 confidential token with a faucet
+├── deploy/deploy.ts            hardhat-deploy script: Embers, ThePit, ThePitDuel, bankroll
+├── test/
+│   ├── ThePit.ts               Solo tests on the FHEVM mock
+│   ├── ThePitDuel.ts           Duel tests on the FHEVM mock
+│   ├── ThePitSepolia.ts        One live solo turn on Sepolia
+│   └── ThePitDuelSepolia.ts    One live duel turn on Sepolia
+├── scripts/
+│   ├── duel-bot.ts             Sparring bot
+│   ├── balance.mjs             Plaintext balance simulator
+│   └── e2e/                    End-to-end runs against a local node
+│       ├── games.ts            ABI bindings check, full solo and duel games
+│       ├── frontend-clients.ts The shipped frontend clients, both duel sides and a spectator
+│       ├── bot.ts              A full duel against the bot (run by with-bot.mjs)
+│       ├── with-bot.mjs        Starts the bot and runs bot.ts
+│       └── lib.ts              Shared helpers
+├── frontend/
+│   ├── index.html              Landing page and game
+│   ├── src/                    App modules (see Architecture → Frontend)
+│   ├── public/                 CNAME, social preview image
+│   └── e2e/                    Chromium UI test and the live Sepolia smoke test
+├── tasks/accounts.ts           `npx hardhat accounts`
+├── .github/workflows/
+│   ├── ci.yml                  Tests, lint, build and every end-to-end run
+│   ├── pages.yml               Builds and publishes www.trythepit.xyz
+│   └── sparring-bot.yml        Keeps the sparring bot online
+├── hardhat.config.ts
+├── SUBMISSION.md               Deployment and submission runbook
+└── LICENSE
 ```
+
+## Command reference
+
+Run from the repository root unless noted.
+
+| Command                                 | Does                                                            |
+| --------------------------------------- | --------------------------------------------------------------- |
+| `npm run compile`                       | Compile contracts and generate TypeChain bindings               |
+| `npm test`                              | Mock FHEVM test suite                                           |
+| `npm run coverage`                      | Solidity coverage                                               |
+| `npm run lint`                          | solhint, ESLint and Prettier checks                             |
+| `npm run prettier:write`                | Format everything                                               |
+| `npm run chain`                         | Local Hardhat node with the FHEVM mock                          |
+| `npm run deploy:localhost`              | Deploy to the local node                                        |
+| `npm run deploy:sepolia`                | Deploy to Sepolia                                               |
+| `npm run verify:sepolia -- <address> …` | Verify a contract on Etherscan                                  |
+| `npm run test:sepolia`                  | Run the live Sepolia tests                                      |
+| `npm run e2e:local`                     | Bindings, full games and shipped clients against the local node |
+| `npm run e2e:bot`                       | A full duel against the sparring bot on the local node          |
+| `npm run bot`                           | Run the sparring bot on Sepolia                                 |
+| `npm run balance`                       | Balance simulator                                               |
+| `cd frontend && npm run dev`            | Frontend dev server                                             |
+| `cd frontend && npm run build`          | Type-check and production build                                 |
+| `cd frontend && npm run test:ui`        | UI end to end in Chromium (needs the local node)                |
+| `cd frontend && npm run test:live`      | Smoke test against the live contracts                           |
+
+If `binaries.soliditylang.org` is blocked on your network, prefix any Hardhat command with `SOLCJS=1` to compile with
+the solc-js build from npm.
 
 ## Limitations
 
-What ThePit does not hide, and what it costs, stated plainly:
+What ThePit does not hide, and what it costs:
 
-- **Speed and size.** FHE is heavy. A solo turn is two transactions (about a minute on Sepolia); measured live,
-  `resolve` uses 10.9M of the 16.8M gas a transaction may use. That budget is why the board is 6×6 with two armies each
-  and 30 turns. A bigger map needs splitting a turn over more transactions.
-- **Public metadata.** The chain shows _that_ things happen, never _what_: when each player seals orders, that a stake
-  or a scout happened (not the amount, the target or whether it paid), and how many turns were played. Duel thrones sit
-  in a public half of the board (bottom for the creator, top for the joiner); the cell stays secret.
-- **Liveness.** Duels need both players to keep sealing within 15 minutes, or the absent one forfeits. The sparring bot
-  covers judges playing alone, but someone has to run it.
-- **The House bankroll.** Solo stakes are paid from the contract's bankroll. On testnet this is play money; anything
+- **Speed and size.** FHE is heavy. A solo turn is two transactions, about a minute on Sepolia, and the heaviest uses
+  65% of the gas cap. A bigger map would need a turn split across more transactions.
+- **Public metadata.** The chain shows _that_ things happen, never _what_: when each player seals, that a stake or scout
+  happened (not its amount, target or outcome), and how many turns were played. Each duelist's half of the board is
+  public; the throne's cell within it is not.
+- **Liveness.** Duels need both players to seal within 15 minutes, or the absent one forfeits. The sparring bot runs on
+  a GitHub Actions schedule and is only as available as that schedule and its wallet's gas.
+- **House bankroll.** Solo payouts come from the contract's Embers bankroll. On testnet this is play money; anything
   beyond that would need legal review.
-- **Unaudited.** Hackathon code: do not use it with real funds.
-- **SDK version.** `@zama-fhe/relayer-sdk` 0.4.1 is the version Zama's Hardhat template pins. npm marks it deprecated in
-  favour of `@zama-fhe/sdk`; moving to it is a follow-up.
+- **Unaudited.** This is hackathon code. Do not use it with real funds.
+
+## Roadmap
+
+- Move from `@zama-fhe/relayer-sdk` 0.4.1, which npm marks deprecated, to its successor `@zama-fhe/sdk`
+- Larger maps and more armies by splitting resolution across transactions
+- Ranked duels with an on-chain rating, and tournaments
+- Stakes in wrapped stablecoins through `ERC7984ERC20Wrapper`
 
 ## License
 
-BSD-3-Clause-Clear, inherited from Zama's template (`LICENSE`). Zama's libraries are patented, and commercial use of
-Zama technology requires a license from Zama.
+[BSD-3-Clause-Clear](LICENSE), inherited from Zama's FHEVM Hardhat template. Zama's libraries are covered by patents,
+and commercial use of Zama technology requires a license from Zama.
+
+Built with the [Zama Protocol](https://docs.zama.org/protocol) and
+[OpenZeppelin Confidential Contracts](https://github.com/OpenZeppelin/openzeppelin-confidential-contracts).
