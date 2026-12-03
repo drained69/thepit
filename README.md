@@ -7,8 +7,8 @@
 Every army, throne, order and wager is an FHE ciphertext on Ethereum Sepolia, computed on by the
 [Zama Protocol](https://www.zama.org/). Players see only what their own armies can see.
 
-[![CI](https://github.com/drained69/zama/actions/workflows/ci.yml/badge.svg)](https://github.com/drained69/zama/actions/workflows/ci.yml)
-[![Deploy](https://github.com/drained69/zama/actions/workflows/pages.yml/badge.svg)](https://github.com/drained69/zama/actions/workflows/pages.yml)
+[![CI](https://github.com/drained69/thepit/actions/workflows/ci.yml/badge.svg)](https://github.com/drained69/thepit/actions/workflows/ci.yml)
+[![Deploy](https://github.com/drained69/thepit/actions/workflows/pages.yml/badge.svg)](https://github.com/drained69/thepit/actions/workflows/pages.yml)
 [![Network: Sepolia](https://img.shields.io/badge/network-Sepolia-6b5bd6)](#live-deployment)
 [![Built with Zama FHEVM](https://img.shields.io/badge/built%20with-Zama%20FHEVM-ffd208)](#zama-tooling)
 [![License: BSD-3-Clause-Clear](https://img.shields.io/badge/license-BSD--3--Clause--Clear-blue)](LICENSE)
@@ -66,6 +66,8 @@ delegation, and a sparring bot so a lone player always has someone to duel.
 | `ThePit`: solo game            | [`0xA3a7A1b757ED3c9a591AC192dAF4463cf92E5E31`](https://sepolia.etherscan.io/address/0xA3a7A1b757ED3c9a591AC192dAF4463cf92E5E31) |
 | `ThePitDuel`: player vs player | [`0x39c2E98423fd961B13950967c425927bA0ea120f`](https://sepolia.etherscan.io/address/0x39c2E98423fd961B13950967c425927bA0ea120f) |
 | `Embers`: ERC-7984 token       | [`0x2dE0149476A9fA51DdE98751189833f813d3600A`](https://sepolia.etherscan.io/address/0x2dE0149476A9fA51DdE98751189833f813d3600A) |
+
+All three contracts are source-verified on Etherscan: open the **Contract** tab to read the code and call it.
 
 **Web app:** [www.trythepit.xyz](https://www.trythepit.xyz/), built and deployed by GitHub Actions from this repository.
 
@@ -327,7 +329,7 @@ live transaction uses 65% of the gas cap. That budget is why the board is 6×6, 
 ### Install
 
 ```bash
-git clone https://github.com/drained69/zama.git thepit && cd thepit
+git clone https://github.com/drained69/thepit.git thepit && cd thepit
 npm install
 (cd frontend && npm install)
 npm run compile

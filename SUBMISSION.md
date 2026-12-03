@@ -22,17 +22,18 @@ The community vote means your X thread matters: it is where voters will find you
 
 ## Status
 
-| Requirement                 | Status                                                                  |
-| --------------------------- | ----------------------------------------------------------------------- |
-| Smart contracts             | Done: `ThePit`, `ThePitDuel`, `Embers`, 30 tests, end-to-end checks, CI |
-| Frontend                    | Done: solo, duel, lobby, spectator; played end to end in Chromium       |
-| Documentation               | Done: `README.md` (judging criteria mapped in "For judges")             |
-| Sparring bot                | Done: GitHub Actions workflow with the `BOT_PRIVATE_KEY` secret         |
-| Deployed on Sepolia         | Done: live addresses in `README.md`; solo and duel turns verified live  |
-| Demo on a website           | Done: https://www.trythepit.xyz (HTTPS), smoke-tested against Sepolia   |
-| 3-minute video, real person | **To do (you):** script below                                           |
-| X thread                    | **To do (you):** draft below                                            |
-| Form submitted              | **To do (you):** last step                                              |
+| Requirement                  | Status                                                                  |
+| ---------------------------- | ----------------------------------------------------------------------- |
+| Smart contracts              | Done: `ThePit`, `ThePitDuel`, `Embers`, 30 tests, end-to-end checks, CI |
+| Frontend                     | Done: solo, duel, lobby, spectator; played end to end in Chromium       |
+| Documentation                | Done: `README.md` (judging criteria mapped in "For judges")             |
+| Sparring bot                 | Done: GitHub Actions workflow with the `BOT_PRIVATE_KEY` secret         |
+| Deployed on Sepolia          | Done: live addresses in `README.md`; solo and duel turns verified live  |
+| Source verified on Etherscan | Done: all three contracts                                               |
+| Demo on a website            | Done: https://www.trythepit.xyz (HTTPS), smoke-tested against Sepolia   |
+| 3-minute video, real person  | **To do (you):** script below                                           |
+| X thread                     | **To do (you):** draft below                                            |
+| Form submitted               | **To do (you):** last step                                              |
 
 ## Steps
 
@@ -52,7 +53,7 @@ computer, never in the repo.
 
 Write down the three printed addresses: `Embers contract`, `ThePit contract` and `ThePitDuel contract`.
 
-### 2. Verify the source on Etherscan (optional; judges like it)
+### 2. Verify the source on Etherscan (done for the live contracts)
 
 ```bash
 npx hardhat vars set ETHERSCAN_API_KEY
@@ -167,7 +168,8 @@ for the duel.
 > **4/** Results are proven with Zama KMS signatures checked on-chain, then the fog lifts and you see everything. Solo
 > mode adds warlords driven by encrypted randomness, paid scouting and an on-chain Hall of Fame.
 >
-> **5/** Play solo, or join an open duel from the lobby. Code, tests and docs: <repo link>. Video: <video link>
+> **5/** Play solo, or join an open duel from the lobby. Code, tests and docs: https://github.com/drained69/thepit.
+> Video: <video link>
 
 ## If a judge asks "why FHE?"
 
