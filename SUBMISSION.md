@@ -13,7 +13,7 @@ other entrants. Re-read the post and the form before you submit, in case anythin
 | Submit at     | https://forms.zama.org/zama-developer-program-mainnet-season-5-confidential-gaming                                                                               |
 | Form asks for | the contract address and the GitHub repo                                                                                                                         |
 | Also required | a working demo on a website, a 3-minute video pitch by a real person (AI video or voice is not considered), and a thread or article on X introducing the project |
-| Judged on     | Confidentiality · Game Design & Fun · Playability & UX · Ease of Onboarding                                                                                      |
+| Judged on     | Gameplay and UX · Confidentiality design · Fairness · Functionality · Demo quality · Code quality                                                                |
 | Process       | a Zama committee picks a top 10, then a community vote on those 10                                                                                               |
 | Prizes        | 5,000 cUSDT: 2,500 / 1,500 / 1,000                                                                                                                               |
 | Key dates     | community vote opens Dec 1 · deadline Dec 14 · winners Dec 18–31                                                                                                 |
