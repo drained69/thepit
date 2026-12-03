@@ -305,14 +305,14 @@ export class DuelBackend implements Backend {
     if (this.duel!.status === STATUS.Active) {
       progress("Asking the Zama KMS to sign the outcome…");
       const sh: string[] = await this.arena.statusHandles(d.id);
-      const res = await this.fhe.publicDecrypt([...sh]);
+      const res = await whenGranted(() => this.fhe.publicDecrypt([...sh]), progress);
       progress("Proving the outcome on-chain (and settling the stakes)…");
       await confirmed(this.arena.finish(d.id, res.abiEncodedClearValues, res.decryptionProof));
     }
     progress("The fog lifts: decrypting your rival's side…");
     const info = await this.arena.duelInfo(d.id);
     const rh: string[] = await this.arena.sideHandles(d.id, 1 - d.side);
-    const pub = await this.fhe.publicDecrypt([...rh]);
+    const pub = await whenGranted(() => this.fhe.publicDecrypt([...rh]), progress);
     const n = (h: string) => Number(pub.clearValues[h as `0x${string}`]);
     const after = await this.balance(progress);
     const staked = (info.staked as boolean[]).some(Boolean);

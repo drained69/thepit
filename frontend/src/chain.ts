@@ -259,15 +259,20 @@ export class SepoliaBackend implements Backend {
 
   async finish(progress: Progress): Promise<Reveal> {
     const before = await this.balanceOrNull(progress);
-    progress("Asking the Zama KMS to sign the outcome…");
-    const sh: string[] = await this.pit.statusHandles(this.gameId);
-    const res = await this.fhe.publicDecrypt([...sh]);
-    progress("Proving the outcome on-chain (and paying out any stake)…");
-    await confirmed(this.pit.finish(this.gameId, res.abiEncodedClearValues, res.decryptionProof));
+    // A retry after a slow reveal must not send `finish` again: it would revert on a finished game.
+    let proof: string | undefined;
+    if (Number((await this.pit.gameInfo(this.gameId)).phase) !== 2) {
+      progress("Asking the Zama KMS to sign the outcome…");
+      const sh: string[] = await this.pit.statusHandles(this.gameId);
+      const res = await whenGranted(() => this.fhe.publicDecrypt([...sh]), progress);
+      progress("Proving the outcome on-chain (and paying out any stake)…");
+      await confirmed(this.pit.finish(this.gameId, res.abiEncodedClearValues, res.decryptionProof));
+      proof = res.decryptionProof;
+    }
 
     progress("The fog lifts: decrypting the House…");
     const rh: string[] = await this.pit.revealHandles(this.gameId);
-    const pub = await this.fhe.publicDecrypt([...rh]);
+    const pub = await whenGranted(() => this.fhe.publicDecrypt([...rh]), progress);
     const v = (i: number) => Number(pub.clearValues[rh[i] as `0x${string}`]);
     const info = await this.pit.gameInfo(this.gameId);
     const outcome = (["", "Victory", "Defeat", "Survived"] as const)[Number(info.outcome)] as Outcome;
@@ -281,7 +286,7 @@ export class SepoliaBackend implements Backend {
         { r: v(14), c: v(15) },
       ],
       aggression: [v(16), v(17)],
-      proof: res.decryptionProof,
+      proof: proof ?? "kms",
       payout: e.staked && before !== null && after !== null ? after - before : undefined,
     };
   }
