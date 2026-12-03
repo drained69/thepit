@@ -40,9 +40,8 @@ const config: HardhatUserConfig = {
     deployer: 0,
   },
   etherscan: {
-    apiKey: {
-      sepolia: vars.get("ETHERSCAN_API_KEY", ""),
-    },
+    // One Etherscan key for every chain (Etherscan API v2; the per-network v1 keys no longer work).
+    apiKey: vars.get("ETHERSCAN_API_KEY", ""),
   },
   gasReporter: {
     currency: "USD",
@@ -69,7 +68,12 @@ const config: HardhatUserConfig = {
       accounts: SEPOLIA_ACCOUNTS,
       chainId: 11155111,
       // Any Sepolia RPC: `npx hardhat vars set SEPOLIA_RPC_URL` overrides the Infura default.
-      url: vars.get("SEPOLIA_RPC_URL", `https://sepolia.infura.io/v3/${INFURA_API_KEY}`),
+      url: vars.get(
+        "SEPOLIA_RPC_URL",
+        vars.has("INFURA_API_KEY")
+          ? `https://sepolia.infura.io/v3/${INFURA_API_KEY}`
+          : "https://ethereum-sepolia-rpc.publicnode.com",
+      ),
     },
   },
   paths: {
