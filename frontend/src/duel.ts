@@ -1,6 +1,6 @@
 // Duel mode on Sepolia: two players, one pit, sealed simultaneous orders. Each wallet decrypts only its
 // own side and what its own armies can see; nothing else about the rival is ever readable until the end.
-import { confirmed, ensureSepolia, pause, requireGas, whenGranted } from "./env";
+import { confirmed, ensureSepolia, notice, pause, requireGas, whenGranted } from "./env";
 import { BrowserProvider, Contract, getAddress, hexlify, type Signer } from "ethers";
 import {
   DEAD,
@@ -128,8 +128,24 @@ export class DuelBackend implements Backend {
 
   /** Your latest duel that is still open or active, if any (and not a different invite). */
   async resume(progress: Progress): Promise<Snapshot | null> {
+    if (this.invite) {
+      // An invite link stays in the address bar after its duel has started or ended: check before joining.
+      const info = await this.arena.duelInfo(this.invite);
+      const players = (info.players as string[]).map((p) => p.toLowerCase());
+      const status = Number(info.status);
+      if (players.includes(this.user.toLowerCase())) {
+        // Your own duel: resume it, or show how it ended (the game flow then reveals the proven result).
+        await this.load(this.invite);
+        return this.snapshot(progress);
+      }
+      if (status !== STATUS.Open)
+        throw notice(
+          `Duel #${this.invite} is no longer open: it ${status === STATUS.Active ? "already has two players" : "has ended"}. Press "Leave this invite" to open your own duel, or pick one from the lobby.`,
+        );
+      return null; // open, and not yours: join it
+    }
     const id = Number(await this.arena.latestDuelOf(this.user));
-    if (!id || (this.invite && this.invite !== id)) return null;
+    if (!id) return null;
     await this.load(id);
     if (!this.duel || this.duel.status > STATUS.Active) return null;
     return this.snapshot(progress);

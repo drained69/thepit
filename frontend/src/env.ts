@@ -44,7 +44,11 @@ export const NEED_GAS =
   "Your wallet has no Sepolia ETH for gas. Get some free from a Sepolia faucet (the link is above the game), then try again.";
 
 /** Turn wallet and RPC errors into a sentence a player can act on. */
+/** An expected situation explained to the player, shown as-is (no "Error:" prefix). */
+export const notice = (message: string) => Object.assign(new Error(message), { name: "Notice" });
+
 export function friendlyError(e: unknown): string {
+  if (e instanceof Error && e.name === "Notice") return e.message;
   const err = e as {
     code?: number | string;
     shortMessage?: string;

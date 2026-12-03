@@ -112,6 +112,14 @@ export async function begin(backend: Backend, connect?: () => Promise<Snapshot |
   state.orders = [0, 0];
   state.selected = 0;
   state.phase = "playing";
+  if (isDuel() && (backend as DuelBackend).ended) {
+    // Reopened a duel that already ended (e.g. from its invite link): show the proven result.
+    log(`Duel #${(backend as DuelBackend).duel!.id} has already ended on-chain.`, "gold");
+    state.phase = "over";
+    render();
+    await finish();
+    return;
+  }
   state.ghosts = [null, null, null, null];
   await refreshWallet();
   await loadHall();

@@ -68,6 +68,14 @@ duelBtn.disabled = !ARENA_ADDRESS;
 if (INVITE) {
   requestAnimationFrame(() => $("play").scrollIntoView());
   duelBtn.classList.add("primary");
+  // A way out of an invite link (e.g. one whose duel has already started or ended).
+  const leave = document.createElement("a");
+  const plain = new URL(location.href);
+  plain.searchParams.delete("duel");
+  leave.href = plain.toString();
+  leave.className = "note leave-invite";
+  leave.textContent = "Leave this invite";
+  duelBtn.after(leave);
   log(`You were invited to duel #${INVITE}. Hide your throne in the top half, then press Join.`, "gold");
 }
 $("lobbyBtn").onclick = async () => {

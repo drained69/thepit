@@ -1930,3 +1930,9 @@ input[type="range"]:active::-webkit-slider-thumb {
 [hidden] {
   display: none !important;
 }
+.leave-invite {
+  display: block;
+  margin-top: 8px;
+  text-align: center;
+  text-decoration: underline;
+}
