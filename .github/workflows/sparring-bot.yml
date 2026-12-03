@@ -1,7 +1,9 @@
 name: Sparring bot
 
 # Keeps a duel open in the live Sepolia lobby, so anyone who arrives alone can play a real duel, and plays its turns.
-# Each run lasts about 5 hours and the schedule starts the next one, so the bot is (almost) always there.
+# Each run lasts about 5 hours. The schedule fires every hour: while a run is going, the concurrency group below
+# keeps one more queued behind it, which starts as soon as the current run ends. GitHub sometimes skips scheduled
+# runs, so an hourly check means a skipped one leaves the lobby without its bot for an hour at most, not 5.
 #
 # Setup (once): Settings → Secrets and variables → Actions → New repository secret
 #   BOT_PRIVATE_KEY   a throwaway wallet's key, funded with a little Sepolia ETH (never a wallet with real funds)
@@ -10,7 +12,7 @@ name: Sparring bot
 
 on:
   schedule:
-    - cron: "17 */5 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 concurrency:
