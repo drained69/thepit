@@ -289,7 +289,8 @@ export function renderDuelClock() {
 function renderWallet() {
   const w = state.wallet;
   const s = state.snap;
-  const show = state.backend !== null && state.phase !== "watching";
+  // Hidden until the wallet has been read (a game restored on page load does not ask the wallet for it).
+  const show = state.backend !== null && state.wallet !== null && state.phase !== "watching";
   $("wallet").classList.toggle("hidden", !show);
   $("balance").textContent = w ? `${w.balance}` : "–";
   $("stakeShown").textContent = s?.stake != null ? `${s.stake}` : "none";

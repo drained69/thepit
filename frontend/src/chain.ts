@@ -13,6 +13,7 @@ import {
   type Order,
   type Outcome,
   type Progress,
+  type Restored,
   type Reveal,
   type Snapshot,
   type Wallet,
@@ -93,13 +94,31 @@ export class SepoliaBackend implements Backend {
     await provider.send("eth_requestAccounts", []);
     progress("Checking the network…");
     await ensureSepolia(eth, CHAIN_ID);
+    progress("Loading Zama FHE (WASM)…");
+    await this.attach(eth);
+  }
+
+  /**
+   * Connects without any prompt, only when this site already has the wallet's permission and Sepolia is
+   * selected. Used on page load to show your latest game.
+   */
+  async connectQuietly(): Promise<boolean> {
+    const eth = window.ethereum;
+    if (!eth || this.watching) return false;
+    const accounts = (await eth.request({ method: "eth_accounts" })) as string[];
+    if (!accounts?.length) return false;
+    if (BigInt((await eth.request({ method: "eth_chainId" })) as string) !== CHAIN_ID) return false;
+    this.eth = eth;
+    await this.attach(eth);
+    return true;
+  }
+
+  private async attach(eth: Eip1193Provider) {
     this.signer = await new BrowserProvider(eth).getSigner();
     this.user = getAddress(await this.signer.getAddress());
     this.pit = new Contract(this.address, PIT_ABI, this.signer);
     this.embersAddress = getAddress(await this.pit.embers());
     this.embers = new Contract(this.embersAddress, EMBERS_ABI, this.signer);
-
-    progress("Loading Zama FHE (WASM)…");
     this.fhe = await createFhe(eth);
   }
 
@@ -119,6 +138,56 @@ export class SepoliaBackend implements Backend {
       await confirmed(this.pit.resolve(id));
     }
     return this.snapshot(progress);
+  }
+
+  get current(): number {
+    return Number(this.gameId);
+  }
+
+  /**
+   * Your latest game from public data only. A proven game's fog has lifted (ThePit._liftFog), so its whole
+   * map is public: rebuild it without asking the wallet for anything. A game still in play is only reported.
+   */
+  async restore(): Promise<Restored> {
+    const id: bigint = await this.pit.latestGameOf(this.user);
+    if (id === 0n) return null;
+    const info = await this.pit.gameInfo(id);
+    if (Number(info.phase) !== 2) return { kind: "playing", id: Number(id), turn: Number(info.turn) };
+    this.gameId = id;
+    const [mh, rh, sh] = await Promise.all([
+      this.pit.myHandles(id),
+      this.pit.revealHandles(id),
+      this.pit.statusHandles(id),
+    ]);
+    const all = [...mh, ...rh, ...sh] as string[];
+    const pub = await whenGranted(
+      () => this.fhe.publicDecrypt(all),
+      () => undefined,
+    );
+    const v = (h: string) => pub.clearValues[h as `0x${string}`];
+    const n = (h: string) => Number(v(h));
+    const outcome = (["", "Victory", "Defeat", "Survived"] as const)[Number(info.outcome)] as Outcome;
+    const snap: Snapshot = {
+      turn: Number(info.turn),
+      mine: [0, 1].map((m) => ({ r: n(mh[m * 3]), c: n(mh[m * 3 + 1]), s: n(mh[m * 3 + 2]) })),
+      hq: { r: n(mh[6]), c: n(mh[7]) },
+      view: [0, 1, 2, 3].map(() => ({ r: DEAD, c: DEAD })),
+      lost: Boolean(v(sh[0])),
+      down: [Boolean(v(sh[1])), Boolean(v(sh[2]))],
+      stake: null,
+      intel: [null, null, null, null],
+    };
+    const reveal: Reveal = {
+      outcome,
+      foes: [0, 1, 2, 3].map((f) => ({ r: n(rh[f * 3]), c: n(rh[f * 3 + 1]), s: n(rh[f * 3 + 2]) })),
+      foeHq: [
+        { r: n(rh[12]), c: n(rh[13]) },
+        { r: n(rh[14]), c: n(rh[15]) },
+      ],
+      aggression: [n(rh[16]), n(rh[17])],
+      proof: "kms",
+    };
+    return { kind: "ended", snap, reveal };
   }
 
   /** Spectator refresh. */

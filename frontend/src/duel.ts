@@ -1,7 +1,7 @@
 // Duel mode on Sepolia: two players, one pit, sealed simultaneous orders. Each wallet decrypts only its
 // own side and what its own armies can see; nothing else about the rival is ever readable until the end.
 import { confirmed, ensureSepolia, notice, pause, requireGas, whenGranted } from "./env";
-import { BrowserProvider, Contract, getAddress, hexlify, type Signer } from "ethers";
+import { BrowserProvider, Contract, getAddress, hexlify, type Eip1193Provider, type Signer } from "ethers";
 import {
   DEAD,
   type Backend,
@@ -9,8 +9,8 @@ import {
   type Difficulty,
   type Hall,
   type Order,
-  type Outcome,
   type Progress,
+  type Restored,
   type Reveal,
   type Snapshot,
   type Wallet,
@@ -117,13 +117,83 @@ export class DuelBackend implements Backend {
     await provider.send("eth_requestAccounts", []);
     progress("Checking the network…");
     await ensureSepolia(eth, CHAIN_ID);
+    progress("Loading Zama FHE (WASM)…");
+    await this.attach(eth);
+  }
+
+  /** Connects without any prompt, only when this site already has the wallet's permission and Sepolia is selected. */
+  async connectQuietly(): Promise<boolean> {
+    const eth = window.ethereum;
+    if (!eth) return false;
+    const accounts = (await eth.request({ method: "eth_accounts" })) as string[];
+    if (!accounts?.length) return false;
+    if (BigInt((await eth.request({ method: "eth_chainId" })) as string) !== CHAIN_ID) return false;
+    await this.attach(eth);
+    return true;
+  }
+
+  private async attach(eth: Eip1193Provider) {
     this.signer = await new BrowserProvider(eth).getSigner();
     this.user = getAddress(await this.signer.getAddress());
     this.arena = new Contract(this.address, DUEL_ABI, this.signer);
     this.embersAddress = getAddress(await this.arena.embers());
     this.embers = new Contract(this.embersAddress, EMBERS_ABI, this.signer);
-    progress("Loading Zama FHE (WASM)…");
     this.fhe = await createFhe(eth);
+  }
+
+  get current(): number {
+    return this.duel?.id ?? 0;
+  }
+
+  /**
+   * A duel you played (the invite's, or your latest), from public data only. When a duel ends both sides'
+   * armies and thrones become public (ThePitDuel._end), so its whole map is rebuilt without a wallet prompt.
+   */
+  async restore(): Promise<Restored> {
+    const id = this.invite ?? Number(await this.arena.latestDuelOf(this.user));
+    if (!id) return null;
+    const i = await this.arena.duelInfo(id);
+    if (!(i.players as string[]).some((p) => p.toLowerCase() === this.user.toLowerCase())) return null;
+    await this.load(id);
+    const d = this.duel!;
+    if (d.status <= STATUS.Active) return { kind: "playing", id, turn: Number(i.turn) };
+    if (d.status !== STATUS.Over) return null; // cancelled before anyone joined
+    const [mh, rh, sh] = await Promise.all([
+      this.arena.sideHandles(id, d.side),
+      this.arena.sideHandles(id, 1 - d.side),
+      this.arena.statusHandles(id),
+    ]);
+    const all = [...mh, ...rh, ...(sh as string[]).filter((h) => h !== ZERO)] as string[];
+    const pub = await whenGranted(
+      () => this.fhe.publicDecrypt(all),
+      () => undefined,
+    );
+    const v = (h: string) => (h === ZERO ? false : pub.clearValues[h as `0x${string}`]);
+    const n = (h: string) => Number(v(h));
+    const rivalLost = Boolean(v(sh[1 - d.side]));
+    const snap: Snapshot = {
+      turn: Number(i.turn),
+      mine: [0, 1].map((m) => ({ r: n(mh[m * 3]), c: n(mh[m * 3 + 1]), s: n(mh[m * 3 + 2]) })),
+      hq: { r: n(mh[6]), c: n(mh[7]) },
+      view: [0, 1].map(() => ({ r: DEAD, c: DEAD })),
+      lost: Boolean(v(sh[d.side])),
+      down: [rivalLost, rivalLost],
+      stake: null,
+      intel: [null, null],
+    };
+    return { kind: "ended", snap, reveal: this.revealOf(Number(i.outcome), Number(i.reason), rh, n) };
+  }
+
+  private revealOf(outcome: number, reason: number, rh: string[], n: (h: string) => number): Reveal {
+    const mine = this.duel!.side === 0 ? 1 : 2;
+    return {
+      outcome: outcome === 3 ? "Draw" : outcome === mine ? "Victory" : "Defeat",
+      foes: [0, 1].map((m) => ({ r: n(rh[m * 3]), c: n(rh[m * 3 + 1]), s: n(rh[m * 3 + 2]) })),
+      foeHq: [{ r: n(rh[6]), c: n(rh[7]) }],
+      aggression: [],
+      proof: "kms",
+      reason: reason === 3 ? "forfeit" : reason === 2 ? "turns" : "throne",
+    };
   }
 
   /** Your latest duel that is still open or active, if any (and not a different invite). */
@@ -243,19 +313,12 @@ export class DuelBackend implements Backend {
     const info = await this.arena.duelInfo(d.id);
     const rh: string[] = await this.arena.sideHandles(d.id, 1 - d.side);
     const pub = await this.fhe.publicDecrypt([...rh]);
-    const v = (i: number) => Number(pub.clearValues[rh[i] as `0x${string}`]);
-    const outcome = Number(info.outcome);
-    const mine = d.side === 0 ? 1 : 2;
-    const result: Outcome = outcome === 3 ? "Draw" : outcome === mine ? "Victory" : "Defeat";
+    const n = (h: string) => Number(pub.clearValues[h as `0x${string}`]);
     const after = await this.balance(progress);
     const staked = (info.staked as boolean[]).some(Boolean);
     return {
-      outcome: result,
-      foes: [0, 1].map((m) => ({ r: v(m * 3), c: v(m * 3 + 1), s: v(m * 3 + 2) })),
-      foeHq: [{ r: v(6), c: v(7) }],
-      aggression: [],
+      ...this.revealOf(Number(info.outcome), Number(info.reason), rh, n),
       payout: staked ? after - before : undefined,
-      proof: "kms",
     };
   }
 

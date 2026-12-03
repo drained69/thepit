@@ -5,7 +5,7 @@ import type { DuelBackend } from "./duel";
 import { ARENA_ADDRESS, INVITE, PIT_ADDRESS } from "./config";
 import { chainAvailable, onPhone } from "./env";
 import { LOCAL } from "./fhe";
-import { begin, chronicle, finish, run, seal, startOver } from "./game";
+import { begin, chronicle, finish, run, seal, showEnded, startOver } from "./game";
 import { setupPage } from "./page";
 import { render, renderDuelClock, select, setOrder } from "./render";
 import { alive, isDuel, state } from "./state";
@@ -272,7 +272,56 @@ setTimeout(watchAccounts, 3000);
 
 $("seal").onclick = seal;
 $("finish").onclick = finish;
-$("again").onclick = startOver;
+// Page load: if this wallet already trusts the site, show your latest game without any prompt. A finished
+// one comes back with its whole map (public once the fog lifts); one in play turns the button into "Resume".
+const dismissedKey = (kind: string, address: string, id: number) => `thepit:dismissed:${kind}:${address}:${id}`;
+const isDismissed = (key: string) => {
+  try {
+    return localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+};
+async function restoreOnLoad() {
+  const address = INVITE ? ARENA_ADDRESS : PIT_ADDRESS;
+  if (!window.ethereum || !address || state.backend || state.phase !== "setup") return;
+  try {
+    const b = INVITE
+      ? new (await import("./duel")).DuelBackend(address, INVITE)
+      : new (await import("./chain")).SepoliaBackend(address);
+    if (!(await b.connectQuietly()) || state.backend || state.phase !== "setup") return;
+    const r = await b.restore();
+    if (!r || state.backend || state.phase !== "setup") return; // the player started something meanwhile
+    if (r.kind === "playing") {
+      const btn = INVITE ? duelBtn : $("playChain");
+      btn.textContent = INVITE ? `Resume duel #${r.id} · turn ${r.turn}` : `Resume your game · turn ${r.turn}`;
+      return;
+    }
+    if (!isDismissed(dismissedKey(b.kind, address, b.current))) await showEnded(b, r.snap, r.reveal);
+  } catch (e) {
+    console.warn("Could not restore the latest game on load:", e); // the setup screen still works
+  }
+}
+setTimeout(() => void restoreOnLoad(), 600); // after wallets that inject late
+
+// "Descend again": a finished game you have seen stays dismissed on reload; an invite page goes back to the
+// plain page so the next duel is your own.
+$("again").onclick = () => {
+  const b = state.backend;
+  const address = isDuel() ? ARENA_ADDRESS : PIT_ADDRESS;
+  if (b && address && b.current) {
+    try {
+      localStorage.setItem(dismissedKey(b.kind, address, b.current), "1");
+    } catch {
+      /* private mode: the result simply shows again on reload */
+    }
+  }
+  if (INVITE) {
+    const plain = new URL(location.href);
+    plain.searchParams.delete("duel");
+    location.href = plain.toString();
+  } else startOver();
+};
 
 // Keyboard: 1/2 pick an army, arrows and space give orders, Enter seals.
 const KEY_ORDER: Record<string, Order> = { ArrowUp: 1, ArrowDown: 2, ArrowLeft: 3, ArrowRight: 4, " ": 0 };

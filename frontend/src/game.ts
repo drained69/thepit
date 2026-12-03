@@ -4,7 +4,7 @@ import type { DuelBackend } from "./duel";
 import { friendlyError } from "./env";
 import { hooks, render } from "./render";
 import { ARMY, ORDER_LABEL, WARLORD, alive, cellName, isDuel, state } from "./state";
-import { BUDGET, MAX_STAKE, MAX_TURNS, isOver, type Backend, type Order, type Snapshot } from "./types";
+import { BUDGET, MAX_STAKE, MAX_TURNS, isOver, type Backend, type Order, type Reveal, type Snapshot } from "./types";
 import { $, busy, log } from "./ui";
 
 export async function loadHall() {
@@ -199,17 +199,59 @@ async function claimForfeit() {
 export async function finish() {
   const rv = await run(() => state.backend!.finish(busy));
   if (!rv) return;
+  presentReveal(rv);
+  await loadHall();
+  if (rv.payout !== undefined)
+    log(`Stake settled: ${rv.payout} embers paid back to you.`, rv.payout > 0 ? "good" : "bad");
+  await refreshWallet();
+  render();
+}
+
+/**
+ * Page load: your latest game had already ended, so show its whole map and proven result (public data, no
+ * wallet prompt) instead of the setup screen.
+ */
+export async function showEnded(backend: Backend, snap: Snapshot, rv: Reveal) {
+  state.backend = backend;
+  state.snap = snap;
+  state.orders = [0, 0];
+  log(
+    isDuel()
+      ? `Duel #${backend.current} is over. The fog has lifted: this is the whole map.`
+      : `Your last game ended on turn ${snap.turn}. The fog has lifted: this is the whole map.`,
+    "gold",
+  );
+  presentReveal(rv);
+  await loadHall();
+  render();
+}
+
+/** The over panel and chronicle for a proven outcome, with the House's (or rival's) secrets revealed. */
+function presentReveal(rv: Reveal) {
   state.reveal = rv;
   state.phase = "revealed";
   // The proven on-chain outcome is authoritative (forfeits, simultaneous falls, draws).
   $("overTitle").textContent = rv.outcome === "Survived" ? "You survived" : rv.outcome;
   if (isDuel())
     $("overText").textContent =
+      rv.reason === "forfeit"
+        ? rv.outcome === "Victory"
+          ? "Proven on-chain: your rival missed the turn deadline, so the duel is yours."
+          : rv.outcome === "Defeat"
+            ? "Proven on-chain: you missed the turn deadline, so your rival won by forfeit."
+            : "Proven on-chain: neither of you sealed in time, a draw. Wagers were refunded."
+        : rv.outcome === "Victory"
+          ? "Proven on-chain: the duel is yours."
+          : rv.outcome === "Defeat"
+            ? "Proven on-chain: your rival won."
+            : "Proven on-chain: a draw. Wagers were refunded.";
+  else
+    $("overText").textContent =
       rv.outcome === "Victory"
-        ? "Proven on-chain: the duel is yours."
+        ? "Proven on-chain: both warlord thrones are yours."
         : rv.outcome === "Defeat"
-          ? "Proven on-chain: your rival won."
-          : "Proven on-chain: a draw. Wagers were refunded.";
+          ? "Proven on-chain: the House won this one."
+          : `Proven on-chain: you held out for ${MAX_TURNS} turns.`;
   if (isDuel()) {
     log(`Final result: ${rv.outcome}. Your rival's throne was at ${cellName(rv.foeHq[0])}.`, "gold");
     const decoys = rv.foes.filter((f) => f.s === 0 && alive(f)).length;
@@ -226,11 +268,6 @@ export async function finish() {
     if (decoys) log(`${decoys} of the surviving House armies ${decoys > 1 ? "were decoys" : "was a decoy"}.`, "gold");
   }
   if (rv.proof) log("Outcome proven on-chain with a Zama KMS signature.", "good");
-  await loadHall();
-  if (rv.payout !== undefined)
-    log(`Stake settled: ${rv.payout} embers paid back to you.`, rv.payout > 0 ? "good" : "bad");
-  await refreshWallet();
-  render();
 }
 
 /** Back to the setup screen for a new game. */

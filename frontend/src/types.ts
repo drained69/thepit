@@ -43,7 +43,15 @@ export type Reveal = {
   proof?: string;
   /** Embers paid back to you (stake x multiplier), if you staked. */
   payout?: number;
+  /** Duels: how it ended. */
+  reason?: "throne" | "turns" | "forfeit";
 };
+
+/** Your latest game as public data shows it on page load (no wallet prompt, nothing private decrypted). */
+export type Restored =
+  | { kind: "ended"; snap: Snapshot; reveal: Reveal }
+  | { kind: "playing"; id: number; turn: number }
+  | null;
 
 export type Progress = (msg: string) => void;
 
@@ -58,6 +66,8 @@ export interface Backend {
   readonly kind: "chain" | "duel";
   /** The wallet account this tab plays as, once connected. */
   readonly user?: string;
+  /** The game or duel id this tab shows (0 before one starts). */
+  readonly current: number;
   start(hq: Cell, s0: number, s1: number, difficulty: Difficulty, progress: Progress): Promise<Snapshot>;
   hall(progress: Progress): Promise<Hall>;
   play(o0: Order, o1: Order, progress: Progress): Promise<Snapshot>;
