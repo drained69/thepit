@@ -594,6 +594,12 @@ h2 {
 .note:empty {
   display: none;
 }
+/* The "not audited or endorsed by Zama" notice, next to the Play buttons. */
+.note.disclaimer {
+  color: var(--muted);
+  border-left: 2px solid var(--rule);
+  padding-left: 10px;
+}
 
 .steps {
   display: grid;

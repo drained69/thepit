@@ -20,6 +20,10 @@ _Zama Developer Program, Season 5: Confidential Gaming_
 
 </div>
 
+<!-- prettier-ignore -->
+> [!WARNING]
+> This project is not audited, endorsed or operated by Zama. Use at your own risk.
+
 ---
 
 ## Contents
@@ -534,6 +538,8 @@ What ThePit does not hide, and what it costs:
 - Stakes in wrapped stablecoins through `ERC7984ERC20Wrapper`
 
 ## License
+
+**Disclaimer:** This project is not audited, endorsed or operated by Zama. Use at your own risk.
 
 [BSD-3-Clause-Clear](LICENSE), inherited from Zama's FHEVM Hardhat template. Zama's libraries are covered by patents,
 and commercial use of Zama technology requires a license from Zama.
