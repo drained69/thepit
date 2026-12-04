@@ -487,7 +487,7 @@ describe("ThePit", function () {
   it("scout: pay 5 embers to learn a visible foe's true strength; unseen foes are free and stay UNKNOWN", async function () {
     this.timeout(0);
     await fund();
-    const id = await start(3, 1, 6, 6);
+    let id = await start(3, 1, 6, 6);
     const intel = async (f: number) =>
       Number(
         await fhevm.userDecryptEuint(FhevmType.euint8, (await pit.embersHandles(id)).intel[f], pitAddress, player),
@@ -503,16 +503,20 @@ describe("ThePit", function () {
     expect(await intel(0)).to.eq(255);
     expect(await balanceOf(player)).to.eq(100);
 
-    // March north until some foe is in sight.
+    // March north until some foe is in sight. A random game can end before that (a warlord takes the throne
+    // first), so try a few fresh games rather than skip.
     let target = -1;
-    for (let turn = 0; turn < 12 && target < 0; turn++) {
-      await orders(id, 1, 1);
-      await resolve(id);
-      const v = (await playerView(id)).view;
-      target = v.findIndex((p) => p.r !== DEAD);
-      if ((await godView(id)).lost) break;
+    for (let attempt = 0; attempt < 6 && target < 0; attempt++) {
+      if (attempt > 0) id = await start(3, 1, 6, 6);
+      for (let turn = 0; turn < 12 && target < 0; turn++) {
+        await orders(id, 1, 1);
+        await resolve(id);
+        const v = (await playerView(id)).view;
+        target = v.findIndex((p) => p.r !== DEAD);
+        if ((await godView(id)).lost) break;
+      }
     }
-    if (target < 0) this.skip(); // random game never met a foe; extremely unlikely
+    expect(target, "no foe came into sight in six random games").to.be.gte(0);
 
     tx = await scoutFoe(id, target);
     recordHCU("scout", await tx.wait());

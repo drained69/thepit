@@ -1,9 +1,9 @@
 name: Sparring bot
 
 # Keeps a duel open in the live Sepolia lobby, so anyone who arrives alone can play a real duel, and plays its turns.
-# Each run lasts about 5 hours. The schedule fires every hour: while a run is going, the concurrency group below
-# keeps one more queued behind it, which starts as soon as the current run ends. GitHub sometimes skips scheduled
-# runs, so an hourly check means a skipped one leaves the lobby without its bot for an hour at most, not 5.
+# Each run lasts about 5 hours and, when it ends cleanly, starts the next one itself, so the bot stays online
+# around the clock. GitHub often skips scheduled runs, so the hourly schedule is only a fallback that restarts the
+# chain if a run fails. The concurrency group keeps at most one run going and one queued behind it.
 #
 # Setup (once): Settings → Secrets and variables → Actions → New repository secret
 #   BOT_PRIVATE_KEY   a throwaway wallet's key, funded with a little Sepolia ETH (never a wallet with real funds)
@@ -24,6 +24,9 @@ jobs:
     name: Play duels on Sepolia
     runs-on: ubuntu-latest
     timeout-minutes: 320
+    permissions:
+      contents: read
+      actions: write # to start the next run
     env:
       HAS_KEY: ${{ secrets.BOT_PRIVATE_KEY != '' }}
     steps:
@@ -46,3 +49,8 @@ jobs:
           HARDHAT_VAR_SEPOLIA_RPC_URL: ${{ secrets.SEPOLIA_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com' }}
           BOT_RUN_MINUTES: "295"
         run: npx hardhat run scripts/duel-bot.ts --network sepolia
+      - name: Start the next run
+        if: success() && env.HAS_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run sparring-bot.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
